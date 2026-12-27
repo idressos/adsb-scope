@@ -3,8 +3,8 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: Phase 3. The server works. The board can be set up over USB and shows its settings, but
-does not connect to the server yet.
+Status: Phase 4. The board shows live aircraft over Wi-Fi. Touch, aircraft details, alerts and
+Bluetooth mode are still to come.
 
 ## Run the server
 
@@ -16,6 +16,8 @@ to your coordinates, then `make server`. Changes to the file apply at once, exce
 
     curl http://127.0.0.1:8080/scope.json    # what the board will receive, readable
     curl http://127.0.0.1:8080/health        # active source and errors
+
+`--replay stress` puts 40 fast aircraft within 5 NM, the hardest case for the display.
 
 Record and replay: `node src/main.js --record day.jsonl`, then `--replay day.jsonl`.
 
@@ -31,6 +33,21 @@ Record and replay: `node src/main.js --record day.jsonl`, then `--replay day.jso
 `make flash` again.
 
 **Permission denied on Linux:** `sudo usermod -aG dialout "$USER"`, then log out and back in.
+
+## Connect the two
+
+The board must reach the server over the local network, on 2.4 GHz Wi-Fi. Set `listen.host` in
+`server/config/config.yaml` to the computer's own network address, give the board the same address
+(next section), and open the port if a firewall is running. On Ubuntu, with your own interface name
+and network:
+
+    sudo ufw allow in on enp3s0 from 192.168.1.0/24 to any port 8080 proto tcp
+
+To see what the board is doing:
+
+    scripts/configure.py stats               # link state, drawing times, counters
+    scripts/configure.py range 20            # zoom, until the next restart
+    scripts/configure.py screenshot out.png
 
 ## Set up the board
 

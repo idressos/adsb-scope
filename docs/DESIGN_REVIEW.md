@@ -80,12 +80,12 @@ waits for data, and the server builds one frame per tick instead of one per rang
 total count in the header's spare bytes and show "40 of 213". Emergency and watchlist aircraft
 are always kept (**done in PROTOCOL.md**).
 
-**B3. Drop LVGL.** The scope needs its own renderer anyway. What is left is five text layouts.
+**B3. Drop LVGL. (Done.)** The scope needs its own renderer anyway. What is left is five text layouts.
 LVGL allocates whenever a label's text changes, which conflicts with A4, and two renderers
 would share one panel. *Change:* one renderer with pre-rendered fonts. *Fallback:* keep LVGL
 confined to a private fixed memory pool.
 
-**B4. Dirty rectangles need two corrections.** Restoring one target's box erases part of any
+**B4. Dirty rectangles need two corrections. (Done.)** Restoring one target's box erases part of any
 neighbour overlapping it, so restore all boxes first, then redraw everything they touch. And
 the *union* of scattered boxes is most of the screen, so push a merged list instead. Labels
 and leader lines are also much larger than 24×24. A full-screen push takes 16.5 ms at 40 MHz,
@@ -94,8 +94,10 @@ so even the worst case fits in a 33 ms frame.
 **B5. "Locked 30 fps" and "skip idle frames" contradict each other.** At 40 NM a jet moves
 0.6 px/s; at 5 NM, 5 px/s. Most frames will rightly be skipped. *Change:* the test becomes
 "p99 frame time under 33 ms with 40 targets under a synthetic stress replay".
+Measured 2026-12-27 on a V1 board: p50 7.9 ms, p99 14.7 ms, 23% of one core, no late frames. With
+live traffic at 40 NM: 0.5% of one core.
 
-**B6. Do not reboot because the server is unreachable.** As written, a weekend server outage
+**B6. Do not reboot because the server is unreachable. (Done.)** As written, a weekend server outage
 puts the board in a reboot cycle. *Change:* restart the Wi-Fi link with backoff; reboot only
 for faults on the board itself.
 
@@ -114,7 +116,7 @@ drive; the last good config is mirrored in NVS.
 **B10. Bring the 49.7-day wrap into the soak test.** Seven days cannot reach it, and FreeRTOS's
 own tick is 32-bit at 1 kHz. *Change:* soak builds start the tick a few minutes before wrap.
 
-**B11. Clock (protocol done).** The PCF85063 drifts and the brief has no timezone. *Change:* correct it from
+**B11. Clock (shown from server time; setting the RTC comes later).** The PCF85063 drifts and the brief has no timezone. *Change:* correct it from
 the server time in each frame, and show UTC unless you set a timezone.
 
 **B12. Swap Phases 6 and 7.** Alerts and airspace change what goes over the link, so BLE is
@@ -133,3 +135,6 @@ SHA-256, and rolls back if the new image fails its health check. In BLE mode, up
 
 **B17. Ground traffic crowds out the sky.** Found on live data: near an airport the 40 nearest
 aircraft are all parked. **Done:** left out unless `show_ground` is set.
+
+**B18. The scope is 336 pixels wide, not the full 368.** At full width it leaves 80 pixels for the
+status bar and the details of the selected aircraft together, which is not enough. **Done.**
