@@ -49,7 +49,7 @@ test('the board default config is valid', () => {
 
 test('the board config rejects bad values', () => {
   for (const [section, key, value] of [
-    ['display', 'default_range_nm', 30], ['wifi', 'password', 'short'], ['ble', 'pairing_pin', '12345'], ['server', 'poll_ms', 100],
+    ['display', 'default_range_nm', 161], ['wifi', 'password', 'short'], ['ble', 'pairing_pin', '12345'], ['server', 'poll_ms', 100],
   ]) {
     const config = boardDefault();
     config[section][key] = value;

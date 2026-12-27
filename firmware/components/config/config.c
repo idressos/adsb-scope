@@ -55,11 +55,6 @@ static bool check_pin(const char *s)
     return *s == '\0' || (strlen(s) == 6 && strspn(s, "0123456789") == 6);
 }
 
-static bool is_range(int32_t nm)
-{
-    return nm == 5 || nm == 10 || nm == 20 || nm == 40 || nm == 80 || nm == 160;
-}
-
 #define TEXT(name, member, check, rule, secret) \
     {name, T_TEXT, offsetof(config_t, member), sizeof(((config_t *)0)->member), 0, 0, check, rule, secret}
 #define INT(name, member, min, max, rule) {name, T_INT, offsetof(config_t, member), 0, min, max, NULL, rule, false}
@@ -77,7 +72,8 @@ static const field_t fields[] = {
     TEXT("ble.pairing_pin", ble_pairing_pin, check_pin, "must be six digits, or empty", true),
     INT("display.brightness", brightness, 0, 255, "must be 0 to 255"),
     INT("display.idle_dim_s", idle_dim_s, 0, 86400, "must be 0 to 86400"),
-    INT("display.default_range_nm", default_range_nm, 5, 160, "must be 5, 10, 20, 40, 80 or 160"),
+    INT("display.default_range_nm", default_range_nm, 5, 160, "must be 5 to 160"),
+    BOOL("display.auto_rotate", auto_rotate),
     BOOL("alerts.squawk", alert_squawk),
     BOOL("alerts.watchlist", alert_watchlist),
     BOOL("alerts.rapid_descent", alert_rapid_descent),
@@ -115,8 +111,7 @@ static bool store_text(config_t *config, const field_t *f, const char *text, cha
 
 static bool store_int(config_t *config, const field_t *f, double value, char *err)
 {
-    if (value < f->min || value > f->max || value != (int32_t)value
-        || (f->offset == offsetof(config_t, default_range_nm) && !is_range((int32_t)value))) {
+    if (value < f->min || value > f->max || value != (int32_t)value) {
         return fail(err, "%s %s", f->name, f->rule);
     }
     *(int32_t *)member(config, f) = (int32_t)value;
@@ -143,6 +138,7 @@ void config_defaults(config_t *config)
         .brightness = 200,
         .idle_dim_s = 300,
         .default_range_nm = 40,
+        .auto_rotate = true,
         .alert_squawk = true,
         .alert_watchlist = true,
     };
@@ -403,7 +399,7 @@ size_t config_write(const config_t *config, char *out, size_t size)
     put_section(&w, config, "server", ",");
     put(&w, "  // pairing_pin is empty or six digits.\n");
     put_section(&w, config, "ble", ",");
-    put(&w, "  // brightness 0-255. idle_dim_s 0 never dims. Range is one of 5, 10, 20, 40, 80, 160.\n");
+    put(&w, "  // brightness 0-255. idle_dim_s 0 never dims. Range is 5-160 NM.\n");
     put_section(&w, config, "display", ",");
     put_section(&w, config, "alerts", "");
     put(&w, "}\n");

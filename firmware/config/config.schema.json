@@ -34,7 +34,8 @@
       "properties": {
         "brightness": { "type": "integer", "minimum": 0, "maximum": 255 },
         "idle_dim_s": { "type": "integer", "minimum": 0, "maximum": 86400 },
-        "default_range_nm": { "enum": [5, 10, 20, 40, 80, 160] }
+        "default_range_nm": { "type": "integer", "minimum": 5, "maximum": 160 },
+        "auto_rotate": { "type": "boolean" }
       }
     },
     "alerts": {

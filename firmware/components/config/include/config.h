@@ -25,6 +25,7 @@ typedef struct {
     int32_t brightness;
     int32_t idle_dim_s;
     int32_t default_range_nm;
+    bool    auto_rotate;
     bool    alert_squawk;
     bool    alert_watchlist;
     bool    alert_rapid_descent;
