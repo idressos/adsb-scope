@@ -30,7 +30,7 @@ static settings_source_t s_source;
 static char s_error[CONFIG_ERR_MAX];
 static uint32_t s_boot_count;
 static char s_text[CONFIG_JSON_MAX + 1];  // file contents, both ways
-static char s_held[1024];                 // log lines waiting for the drive
+static char s_held[1024];                 // log lines waiting for the drive, also kept in NVS
 
 static int64_t s_clock_offset_s;  // unix time minus uptime; 0 if not known
 
@@ -91,6 +91,7 @@ static void flush_log(void)
     if (s_held[0] && drive_is_ours()) {
         write_log(s_held);
         s_held[0] = '\0';
+        settings_store_text("held_log", "");
     }
 }
 
@@ -115,7 +116,11 @@ void settings_log(const char *format, ...)
     if (strlen(s_held) + strlen(line) < sizeof(s_held)) {
         strcat(s_held, line);
     }
-    flush_log();
+    if (drive_is_ours()) {
+        flush_log();
+    } else {
+        settings_store_text("held_log", s_held);  // a restart may come before the drive does
+    }
 }
 
 // Writes beside the old file first, so losing power cannot leave half a config.json.
@@ -232,6 +237,7 @@ void settings_init(void)
         ESP_LOGE(TAG, "nvs: %s", esp_err_to_name(err));
     }
 
+    settings_load_text("held_log", s_held, sizeof(s_held));
     config_defaults(&s_config);
     s_source = SETTINGS_DEFAULTS;
     if (read_backup(&s_config)) {
