@@ -16,7 +16,7 @@ function sendDetail(res, detail) {
 }
 
 export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE, firmware = null, boardLog = null }) {
-  const server = createServer(async (req, res) => {
+  const answer = async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://scope');
     const json = (status, body) => {
       const text = `${JSON.stringify(body, null, 2)}\n`;
@@ -52,6 +52,15 @@ export function createHttpServer({ state, demand, health, airspace = () => NO_AI
     }
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': frame.length, etag, 'cache-control': 'no-cache' });
     return res.end(frame);
+  };
+  // Whatever goes wrong with one request must not take the server down with it.
+  const server = createServer((req, res) => {
+    answer(req, res).catch((err) => {
+      if (err.code !== 'ERR_INVALID_URL') console.log(`request failed: ${err.stack}`);
+      if (res.headersSent) return res.destroy();
+      res.writeHead(err.code === 'ERR_INVALID_URL' ? 400 : 500, { 'content-length': 0 });
+      return res.end();
+    });
   });
   // Longer than the slowest poll interval, so the board can keep one connection open.
   server.keepAliveTimeout = 75_000;

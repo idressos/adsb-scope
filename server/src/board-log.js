@@ -25,9 +25,13 @@ export class BoardLog {
     const values = COLUMNS.map((name) => params.get(name) ?? '');
     if (values.some((value) => !/^-?\d{0,12}$/.test(value)) || !values[0] || !values[1]) return false;
     const time = new Date(this.#wall()).toISOString().slice(0, 19);
-    if (existsSync(this.#path) && statSync(this.#path).size > this.#maxBytes) renameSync(this.#path, `${this.#path}.old`);
-    if (!existsSync(this.#path)) appendFileSync(this.#path, HEADER);
-    appendFileSync(this.#path, `${time},${values.join(',')}\n`);
+    try {
+      if (existsSync(this.#path) && statSync(this.#path).size > this.#maxBytes) renameSync(this.#path, `${this.#path}.old`);
+      if (!existsSync(this.#path)) appendFileSync(this.#path, HEADER);
+      appendFileSync(this.#path, `${time},${values.join(',')}\n`);
+    } catch (err) {
+      console.log(`cannot write ${this.#path}: ${err.message}`);  // a full disk is no reason to stop
+    }
     this.latest = { time, ...Object.fromEntries(COLUMNS.map((name, i) => [name, values[i] === '' ? null : Number(values[i])])) };
     return true;
   }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { connect } from 'node:net';
 import test from 'node:test';
 import { airlineCode } from '../src/airlines.js';
 import { createHttpServer } from '../src/http-server.js';
@@ -65,4 +66,22 @@ test('/flight describes one aircraft in the form the board can read', async (t) 
   assert.equal((await get('/flight/nothex')).status, 404);
   now = 61_000;
   assert.equal((await get('/flight/345206')).status, 404);
+});
+
+test('no request can take the server down', async (t) => {
+  const state = { current() { throw new Error('broken'); }, flight: () => null };
+  const server = createHttpServer({ state, demand() {}, health: () => ({}) });
+  await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  t.mock.method(console, 'log', () => {});
+  const raw = (line) => new Promise((resolve, reject) => {
+    const socket = connect(server.address().port, '127.0.0.1', () => socket.write(`${line}\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    let text = '';
+    socket.on('data', (data) => { text += data; });
+    socket.on('close', () => resolve(Number(text.split(' ')[1])));
+    socket.on('error', reject);
+  });
+  assert.equal(await raw('GET // HTTP/1.1'), 400);
+  assert.equal(await raw('GET /scope.bin HTTP/1.1'), 500);
+  assert.equal(await raw('GET /health HTTP/1.1'), 200);
 });
