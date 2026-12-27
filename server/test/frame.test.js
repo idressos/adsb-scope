@@ -179,3 +179,10 @@ test('synthetic traffic exercises the cap, an emergency and a fading target', ()
 test('stress traffic keeps 40 aircraft inside the closest range', () => {
   for (let s = 0; s < 120; s += 7) assert.equal(build(stressFeed(config.home, s).aircraft, { radius_nm: 5 }).total, 40);
 });
+
+test('the watchlist matches the airline as well as the owner', () => {
+  const builder = new ScopeBuilder({ db: { lookup: () => ({ registration: '', type: '', operator: 'BIG LEASING LTD' }) } });
+  builder.setAirlines(new Map([['VLG', 'Vueling Airlines']]));
+  const listed = (operators) => build([aircraft({ callsign: 'VLG5AK' })], { watchlists: { operators } }, builder).targets[0].flags.watchlist;
+  assert.deepEqual([listed(['vueling']), listed(['Big Leasing']), listed(['Ryanair']), listed([])], [true, true, false, false]);
+});

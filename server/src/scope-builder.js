@@ -103,7 +103,8 @@ export class ScopeBuilder {
     const track = this.#tracks.get(a.icao);
     const registration = a.registration || known?.registration || '';
     const type = a.type || known?.type || '';
-    const operator = a.operator || known?.operator || '';
+    // The airline flying it and the registered owner are often different companies; match either.
+    const operator = [this.#airlines.get(airlineCode(a.callsign)), a.operator || known?.operator].filter(Boolean).join(' / ');
     return {
       icao: a.icao,
       distance,
