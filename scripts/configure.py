@@ -152,7 +152,7 @@ def console(board):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port")
-    parser.add_argument("action", choices=["get", "set", "status", "stats", "range", "input", "beep", "overlay", "fail", "screenshot", "reload", "drive", "reboot", "logs", "console", "bootloader"])
+    parser.add_argument("action", choices=["get", "set", "status", "stats", "range", "input", "beep", "overlay", "fail", "update", "screenshot", "reload", "drive", "reboot", "logs", "console", "bootloader"])
     parser.add_argument("values", nargs="*", metavar="name[=value]")
     args = parser.parse_args()
     if args.action == "bootloader":
@@ -179,7 +179,7 @@ def main():
             print("\n".join(board.command(f"get {name}" if name else "get")))
     elif args.action == "screenshot":
         screenshot(board, args.values[0] if args.values else "screenshot.png")
-    elif args.action in ("range", "input", "beep", "overlay", "fail"):
+    elif args.action in ("range", "input", "beep", "overlay", "fail", "update"):
         print("\n".join(board.command(" ".join([args.action, *args.values]))) or "ok")
     elif args.action == "logs":
         stream_logs(board)

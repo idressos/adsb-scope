@@ -101,6 +101,9 @@ void settings_log(const char *format, ...)
     va_start(args, format);
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
+    for (char *p = message; *p; p++) {
+        *p = *p < ' ' && *p > 0 ? ' ' : *p;  // one entry, one line
+    }
     ESP_LOGI(TAG, "%s", message);
     char when[32] = "";
     if (s_clock_offset_s) {

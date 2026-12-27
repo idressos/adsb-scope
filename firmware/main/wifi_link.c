@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "link.h"
 #include "scope_http.h"
+#include "update.h"
 
 static const char *TAG = "wifi";
 
@@ -260,6 +261,7 @@ static void wifi_task(void *arg)
         }
         fetch_detail(&now);
         fetch_airspace(&now);
+        update_poll(&s_http, now.host, (uint16_t)now.port);
         wait_for_poll(&now, begun + now.poll_ms * 1000LL);
     }
 }

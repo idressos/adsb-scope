@@ -15,6 +15,7 @@
 #include "freertos/task.h"
 #include "settings.h"
 #include "sound.h"
+#include "update.h"
 #include "health.h"
 #include "input.h"
 #include "link.h"
@@ -45,6 +46,7 @@ void app_main(void)
     // A failure anywhere here leaves the rest running. Rebooting would only repeat it.
     settings_init();
     health_report_last_run();
+    update_check_last();
     esp_err_t display = board_init();
     link_init();
     render_settings_t shown = snapshot();
@@ -97,6 +99,7 @@ void app_main(void)
         while (health_take_message(message, sizeof(message))) {
             settings_log("%s", message);
         }
+        update_check_probation(display == ESP_OK && render_stats().drawn > 0, link_status().alive_us > 0);
         const int64_t now = esp_timer_get_time();
         if (now >= next_report) {
             const uint32_t clock = render_stats().server_time_s;
@@ -104,6 +107,10 @@ void app_main(void)
                 settings_set_clock(clock);
             }
             next_report = now + REPORT_PERIOD_US;
+            if (settings_load_text("update_note", message, sizeof(message)) && message[0]) {
+                settings_store_text("update_note", "");
+                settings_log("%s", message);
+            }
             ESP_LOGI(TAG, "up %" PRId64 " s, internal free %u largest %u, psram free %u, stack spare %u", now / 1000000,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),

@@ -26,6 +26,7 @@
 #include "scope_core.h"
 #include "sound.h"
 #include "ui.h"
+#include "update.h"
 
 static const char *TAG = "render";
 
@@ -709,7 +710,12 @@ static void update_facts(int64_t now)
     const link_status_t link = link_status();
     const bool stale = s_core.have_frame && s_core.header.flags & SCOPE_HDR_FEED_STALE;
     const scope_track_t *track = s_core.selected ? scope_find(&s_core, s_core.selected) : NULL;
-    if (link.state != LINK_UP) {
+    const int installing = update_progress();
+    if (installing >= 0) {
+        char text[40];
+        snprintf(text, sizeof(text), "Updating firmware %d%%", installing);
+        show_message(text);
+    } else if (link.state != LINK_UP) {
         show_message(link.detail);
     } else if (stale) {
         show_message("Waiting for aircraft");

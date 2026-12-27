@@ -28,6 +28,7 @@
 #include "tinyusb.h"
 #include "tinyusb_cdc_acm.h"
 #include "tinyusb_default_config.h"
+#include "update.h"
 
 static const char *TAG = "console";
 
@@ -124,7 +125,10 @@ static void show_status(void)
 {
     static const char *const sources[] = {"config.json", "previous settings", "defaults"};
     const esp_app_desc_t *app = esp_app_get_description();
+    char id[17];
+    esp_app_get_elf_sha256(id, sizeof(id));
     reply("firmware: %s", app->version);
+    reply("firmware_id: %s", id);
     reply("board: %s", board_revision_name());
     reply("uptime_s: %lld", esp_timer_get_time() / 1000000);
     reply("boots: %lu", (unsigned long)settings_boot_count());
@@ -300,6 +304,8 @@ static void run(char *line)
         show_status();
     } else if (strcmp(line, "logs") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         atomic_store(&s_logs_on, argument[1] == 'n');
+    } else if (strcmp(line, "update") == 0) {
+        update_look_now();
     } else if (strcmp(line, "fail") == 0 && argument) {  // to test the safety nets, see docs/RELIABILITY.md
         if (strcmp(argument, "crash") == 0) {
             abort();
@@ -324,6 +330,7 @@ static void run(char *line)
         reply("input <what>        act as if touched: tap <x> <y>, slide <pixels>, up, down,");
         reply("                    button, long, facedown, faceup, turn <0-3>, turn auto");
         reply("beep, beep alarm    try the sounds at the volume that is set");
+        reply("update              look for new firmware on the server now");
         reply("overlay on, overlay off, screenshot");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {
