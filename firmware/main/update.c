@@ -37,11 +37,12 @@ void update_look_now(void)
     atomic_store(&s_look_now, true);
 }
 
-static const char *own_id(void)
+const char *update_own_id(void)
 {
+    // Not esp_app_get_elf_sha256: that one stops after nine digits.
     static char id[ID_SIZE];
-    if (!id[0]) {
-        esp_app_get_elf_sha256(id, sizeof(id));
+    for (int i = 0; i < (ID_SIZE - 1) / 2 && !id[ID_SIZE - 2]; i++) {
+        snprintf(id + 2 * i, 3, "%02x", esp_app_get_description()->app_elf_sha256[i]);
     }
     return id;
 }
@@ -49,10 +50,10 @@ static const char *own_id(void)
 void update_check_last(void)
 {
     char tried[ID_SIZE];
-    if (settings_load_text("update_id", tried, sizeof(tried)) && tried[0] && strcmp(tried, own_id()) != 0
+    if (settings_load_text("update_id", tried, sizeof(tried)) && tried[0] && strcmp(tried, update_own_id()) != 0
         && settings_load_number("update_open")) {
         settings_store_number("update_open", 0);
-        settings_log("update to %s did not work out, back on %s", tried, own_id());
+        settings_log("update to %s did not work out, back on %s", tried, update_own_id());
     }
 }
 
@@ -71,9 +72,9 @@ void update_check_probation(bool drawing, bool heard_from_server)
         settled = true;
         esp_ota_mark_app_valid_cancel_rollback();
         settings_store_number("update_open", 0);
-        settings_log("update to %s (%s) works, keeping it", own_id(), esp_app_get_description()->version);
+        settings_log("update to %s (%s) works, keeping it", update_own_id(), esp_app_get_description()->version);
     } else if (esp_timer_get_time() > PROBATION_US) {
-        settings_log("update to %s does not work: %s", own_id(), drawing ? "no word from the server" : "no display");
+        settings_log("update to %s does not work: %s", update_own_id(), drawing ? "no word from the server" : "no display");
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
 }
@@ -130,7 +131,7 @@ void update_poll(scope_http_t *http, const char *host, uint16_t port)
     }
     char id[ID_SIZE], size[12], tried[ID_SIZE] = "";
     const char *json = (const char *)http->body;
-    if (!flat_json_get(json, "id", id, sizeof(id)) || strlen(id) != ID_SIZE - 1 || strcmp(id, own_id()) == 0) {
+    if (!flat_json_get(json, "id", id, sizeof(id)) || strlen(id) != ID_SIZE - 1 || strcmp(id, update_own_id()) == 0) {
         return;
     }
     flat_json_get(json, "size", size, sizeof(size));

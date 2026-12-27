@@ -19,4 +19,5 @@ void update_check_probation(bool drawing, bool heard_from_server);
 void update_poll(scope_http_t *http, const char *host, uint16_t port);
 void update_look_now(void);
 
+const char *update_own_id(void);  // of the running image, as the server names images
 int update_progress(void);  // percent while installing, else -1

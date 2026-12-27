@@ -125,10 +125,8 @@ static void show_status(void)
 {
     static const char *const sources[] = {"config.json", "previous settings", "defaults"};
     const esp_app_desc_t *app = esp_app_get_description();
-    char id[17];
-    esp_app_get_elf_sha256(id, sizeof(id));
     reply("firmware: %s", app->version);
-    reply("firmware_id: %s", id);
+    reply("firmware_id: %s", update_own_id());
     reply("board: %s", board_revision_name());
     reply("uptime_s: %lld", esp_timer_get_time() / 1000000);
     reply("boots: %lu", (unsigned long)settings_boot_count());
