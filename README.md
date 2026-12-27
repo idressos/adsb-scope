@@ -3,8 +3,8 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: alerts done. The board shows live aircraft over Wi-Fi, with touch, details and alerts.
-Bluetooth mode, updates over the network and the week-long endurance test are still to come.
+Status: complete except for the week-long endurance test (`docs/RELIABILITY.md`) and Bluetooth
+mode, which is put off.
 
 ## Using it
 
@@ -59,6 +59,10 @@ fit beside the first.
 For real traffic, copy `server/config/config.example.yaml` to `config.yaml` beside it, set `home`
 to your coordinates, then `make server`. Changes to the file apply at once, except `listen`.
 
+`make install-server` runs it in the background instead, starting with the computer (Linux). Its log:
+`journalctl --user -u adsb-shaper -f`. To stop it for good:
+`systemctl --user disable --now adsb-shaper`.
+
     curl http://127.0.0.1:8080/scope.json    # what the board will receive, readable
     curl http://127.0.0.1:8080/health        # active source and errors
 
@@ -78,6 +82,23 @@ Record and replay: `node src/main.js --record day.jsonl`, then `--replay day.jso
 `make flash` again.
 
 **Permission denied on Linux:** `sudo usermod -aG dialout "$USER"`, then log out and back in.
+
+## Update the board
+
+    make publish                    # build, and offer the result through the server
+    scripts/configure.py update     # have the board look now instead of within the hour
+
+The board installs it over Wi-Fi and goes back to the old version by itself if the new one does not
+draw the screen and reach the server within five minutes. It only accepts firmware signed with
+`firmware/signing_key.pem`, which the first build creates and git ignores. **Keep a private copy.**
+Without the key a board can still be updated, but only by cable: `make flash`.
+
+## When something goes wrong
+
+The board restarts itself after a crash, a freeze, or if memory runs out, and writes the reason to
+`logs/log.txt` on its drive. Hold BOOT for the counters. `make crash` explains the last crash with
+source lines. Once a minute the board reports its health to the server, which keeps it in
+`server/data/board.csv`; `make soak-report` sums it up.
 
 ## Connect the two
 

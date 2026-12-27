@@ -38,7 +38,7 @@ an aircraft pushed out of the nearest 40 would linger for 60 s as a ghost.
 *Change:* use the spare u16 in the record for position age. Dim from 15 s. Remove a target
 as soon as a fresh frame omits it. The board's own 15/60 s timers apply only if the link dies.
 
-**A4. Zero heap use after boot is not achievable for the whole device.** lwIP, the Wi-Fi
+**A4. (Done.) Zero heap use after boot is not achievable for the whole device.** lwIP, the Wi-Fi
 driver and `esp_http_client` allocate per packet or per request by design.
 *Change:* zero allocations from our own tasks, enforced by a heap hook that fails the test
 build. For the system as a whole, the hourly minimum of free heap must be flat.
@@ -113,7 +113,7 @@ firmware writes logs to it, the file system corrupts. The brief also puts crash 
 card, which may be absent. *Change:* logs go to flash, held in memory while a PC has the
 drive; the last good config is mirrored in NVS.
 
-**B10. Bring the 49.7-day wrap into the soak test.** Seven days cannot reach it, and FreeRTOS's
+**B10. (Done, in every build.) Bring the 49.7-day wrap into the soak test.** Seven days cannot reach it, and FreeRTOS's
 own tick is 32-bit at 1 kHz. *Change:* soak builds start the tick a few minutes before wrap.
 
 **B11. Clock (shown from server time; setting the RTC comes later).** The PCF85063 drifts and the brief has no timezone. *Change:* correct it from
@@ -125,8 +125,8 @@ better built after them.
 **B13. Access control (done).** The shaper has no authentication, and offsets from home next to public
 aircraft positions reveal the home location. *Change:* bind to the LAN only.
 
-**B14. OTA is one word in Phase 8.** *Change:* the board pulls from the shaper, checks a
-SHA-256, and rolls back if the new image fails its health check. In BLE mode, update by cable.
+**B14. (Done.) OTA is one word in Phase 8.** *Change:* the board pulls from the shaper, checks its
+signature, and rolls back if the new image fails its health check. In BLE mode, update by cable.
 
 **B15. JSON has no comments**, but the brief asks for a commented `config.json`. **Done:**
 `//` and `/* */` comments are allowed.

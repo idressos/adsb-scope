@@ -1,5 +1,5 @@
 # PORT is optional: make flash PORT=/dev/ttyACM0
-.PHONY: setup build flash publish crash monitor server install-server demo aircraft-db test test-board lint clean
+.PHONY: setup build flash publish crash monitor server install-server soak-report demo aircraft-db test test-board lint clean
 
 setup:
 	scripts/setup.sh
@@ -26,6 +26,9 @@ server: server/node_modules
 
 install-server: server/node_modules
 	scripts/install-server.sh
+
+soak-report:
+	@node scripts/soak-report.mjs
 
 # Made-up traffic: no config, receiver or internet needed
 demo: server/node_modules
