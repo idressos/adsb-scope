@@ -1,0 +1,33 @@
+// Waveshare ESP32-S3-Touch-AMOLED-1.8, hardware revisions V1 and V2.
+#pragma once
+
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#define BOARD_LCD_W 368
+#define BOARD_LCD_H 448
+
+// RGB565 in the byte order the panel expects (big-endian on the wire).
+#define BOARD_RGB565(r, g, b) \
+    ((uint16_t)__builtin_bswap16((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))))
+
+typedef enum {
+    BOARD_REV_UNKNOWN,
+    BOARD_REV_V1,  // SH8601 panel, FT3168 touch
+    BOARD_REV_V2,  // CO5300 panel, CST820 touch
+} board_revision_t;
+
+// Resets the panel and touch, detects the revision, and starts the panel at full
+// brightness. Call once.
+esp_err_t board_init(void);
+
+board_revision_t board_revision(void);
+const char *board_revision_name(void);
+
+// 0x00 to 0xFF.
+esp_err_t board_set_brightness(uint8_t level);
+
+// Blocks until the pixels are on the panel. x, y, w and h must be even: both panel
+// controllers address pixels in pairs.
+esp_err_t board_fill_rect(int x, int y, int w, int h, uint16_t color);
