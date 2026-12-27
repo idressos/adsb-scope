@@ -1,62 +1,112 @@
-// Phase 1: bring the board up, clear the panel, show that it worked.
+// Phase 3: configurable over USB, with a status page. No network yet.
 
 #include <inttypes.h>
+#include <stdio.h>
 
 #include "board.h"
+#include "console.h"
+#include "drive.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "scope_proto.h"
+#include "settings.h"
+#include "ui.h"
 
 static const char *TAG = "main";
 
-#define REPORT_PERIOD_MS 60000
+#define REPORT_PERIOD_US (60 * 1000000LL)
 
-// A cleared AMOLED is indistinguishable from a dead one, so draw a pattern whose
-// faults are visible: a white edge on all four sides proves the window offset (V2
-// panels start at column 16), and red, green, blue top to bottom proves byte order.
-static esp_err_t draw_bringup_pattern(void)
+static int field(int y, const char *label, const char *value)
 {
-    esp_err_t err = board_fill_rect(0, 0, BOARD_LCD_W, BOARD_LCD_H, BOARD_RGB565(255, 255, 255));
-    if (err == ESP_OK) {
-        err = board_fill_rect(2, 2, BOARD_LCD_W - 4, BOARD_LCD_H - 4, 0);
+    ui_text(UI_MARGIN, y, &font_small, UI_GREY, label);
+    ui_text(UI_MARGIN, y + 20, &font_body, UI_WHITE, value[0] ? value : "not set");
+    return y + 52;
+}
+
+static void draw_status(void)
+{
+    const config_t *config = settings_current();
+    char text[80];
+    ui_clear();
+    ui_text(94, 20, &font_title, UI_WHITE, "ADSB SCOPE");
+    snprintf(text, sizeof(text), "firmware %.12s", esp_app_get_description()->version);
+    ui_text(94, 56, &font_small, UI_GREY, text);
+
+    int y = 92;
+    if (settings_source() == SETTINGS_FROM_FILE) {
+        y = ui_text_wrapped(y, &font_body, UI_GREEN, "Settings OK", 1);
+    } else {
+        y = ui_text_wrapped(y, &font_body, UI_AMBER, "config.json has a problem:", 1);
+        y = ui_text_wrapped(y, &font_small, UI_WHITE, settings_error(), 4);
+        y = ui_text_wrapped(y, &font_small, UI_AMBER,
+                            settings_source() == SETTINGS_PREVIOUS ? "Using the previous settings." : "Using the defaults.", 1);
     }
-    static const uint16_t bars[] = {
-        BOARD_RGB565(255, 0, 0), BOARD_RGB565(0, 255, 0), BOARD_RGB565(0, 0, 255),
-    };
-    for (int i = 0; err == ESP_OK && i < 3; i++) {
-        err = board_fill_rect(124, 164 + i * 40, 120, 40, bars[i]);
+    y += 12;
+
+    if (config->transport == TRANSPORT_WIFI) {
+        y = field(y, "Wi-Fi network", config->wifi_ssid);
+        snprintf(text, sizeof(text), config->server_host[0] ? "%.40s:%d" : "", config->server_host, (int)config->server_port);
+        y = field(y, "Server", text);
+    } else {
+        y = field(y, "Bluetooth name", config->ble_device_name);
     }
-    return err;
+    ui_text_wrapped(BOARD_LCD_H - 88, &font_small, UI_GREY,
+                    drive_is_ours() ? "USB drive ejected. Replug to see it again."
+                                    : "Edit config.json on the USB drive, then eject the drive.", 3);
+    ui_show();
+    board_set_brightness((uint8_t)config->brightness);
 }
 
 void app_main(void)
 {
-    const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "adsb-scope %s, protocol v%d", app->version, SCOPE_PROTO_VERSION);
+    console_release_usb_pins();
+    ESP_LOGI(TAG, "adsb-scope %s", esp_app_get_description()->version);
 
-    // Any failure leaves the firmware running and logging. Rebooting would only
-    // repeat the same fault, and a boot loop hides the reason for it.
-    esp_err_t err = board_init();
-    if (err == ESP_OK) {
-        err = draw_bringup_pattern();
+    // A failure anywhere here leaves the rest running. Rebooting would only repeat it.
+    settings_init();
+    const esp_reset_reason_t reason = esp_reset_reason();
+    if (reason != ESP_RST_POWERON && reason != ESP_RST_SW && reason != ESP_RST_USB) {
+        settings_log("restarted after an abnormal reset, reason %d", (int)reason);
     }
-    if (err == ESP_OK) {
-        ESP_LOGI(TAG, "display up: %s", board_revision_name());
-    } else {
-        ESP_LOGE(TAG, "display unavailable: %s", esp_err_to_name(err));
+    esp_err_t display = board_init();
+    if (display == ESP_OK) {
+        display = ui_init();
+    }
+    if (display != ESP_OK) {
+        settings_log("display unavailable: %s", esp_err_to_name(display));
+    }
+    const esp_err_t usb = console_start();
+    if (usb != ESP_OK) {
+        settings_log("USB unavailable: %s", esp_err_to_name(usb));
     }
 
+    int64_t next_report = 0;
+    bool redraw = true;
+    bool ours = drive_is_ours();
     for (;;) {
-        ESP_LOGI(TAG, "up %" PRId64 " s, internal free %u largest %u, psram free %u, stack spare %u",
-                 esp_timer_get_time() / 1000000,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-                 (unsigned)uxTaskGetStackHighWaterMark(NULL));
-        vTaskDelay(pdMS_TO_TICKS(REPORT_PERIOD_MS));
+        if (redraw && display == ESP_OK) {
+            draw_status();
+        }
+        redraw = console_poll(100);
+        if (drive_was_released()) {
+            settings_reload();
+            redraw = true;
+        }
+        if (ours != drive_is_ours()) {
+            ours = !ours;
+            redraw = true;
+        }
+        const int64_t now = esp_timer_get_time();
+        if (now >= next_report) {
+            next_report = now + REPORT_PERIOD_US;
+            ESP_LOGI(TAG, "up %" PRId64 " s, internal free %u largest %u, psram free %u, stack spare %u", now / 1000000,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        }
     }
 }
