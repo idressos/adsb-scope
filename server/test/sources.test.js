@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { SourceError, onlineSource, queryArea } from '../src/http-source.js';
+import { SourceError, localSource, onlineSource, queryArea } from '../src/http-source.js';
 import { distanceBearing } from '../src/geo.js';
 import { PROVIDERS } from '../src/providers.js';
 import { SourceManager } from '../src/source-manager.js';
@@ -15,6 +18,21 @@ test('the token bucket never saves up', () => {
   assert.equal(bucket.tryTake(), false);
   now = 60_000;
   assert.deepEqual([bucket.tryTake(), bucket.tryTake()], [true, false]);
+  const restarted = new TokenBucket(1000, () => now, { startEmpty: true });
+  assert.equal(restarted.tryTake(), false, 'the process before this one may just have asked');
+  now += 1000;
+  assert.equal(restarted.tryTake(), true);
+});
+
+test('a receiver on this computer is read from its file', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'receiver-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const source = localSource({ url: `file://${dir}/aircraft.json` });
+  await assert.rejects(source.poll(), /ENOENT/);
+  writeFileSync(join(dir, 'aircraft.json'), JSON.stringify({ now: 1.5, messages: 9, aircraft: [{ hex: '40621d', lat: 52.2, lon: 3.9, seen_pos: 1 }] }));
+  assert.equal((await source.poll()).aircraft[0].icao, 0x40621d);
+  writeFileSync(join(dir, 'aircraft.json'), '{ "now": 1');
+  await assert.rejects(source.poll(), /bad response/);
 });
 
 test('hammering a provider never sends more than one request a second', async (t) => {
@@ -43,7 +61,7 @@ test('hammering a provider never sends more than one request a second', async (t
   }
   const gaps = arrivals.slice(1).map((at, i) => at - arrivals[i]);
   assert.ok(attempts > 2000, `only ${attempts} attempts`);
-  assert.ok(arrivals.length >= 5 && arrivals.length <= 6, `${arrivals.length} requests`);
+  assert.ok(arrivals.length >= 4 && arrivals.length <= 6, `${arrivals.length} requests`);
   assert.ok(Math.min(...gaps) >= 1000, `gap of ${Math.min(...gaps)} ms`);
 });
 

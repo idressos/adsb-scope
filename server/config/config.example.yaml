@@ -12,6 +12,7 @@ listen: { host: "127.0.0.1", port: 8080 }
 
 sources:
   # Your own receiver, running readsb or dump1090-fa. Preferred whenever it is healthy.
+  # On this computer: file:///run/readsb/aircraft.json (see scripts/setup-receiver.sh).
   local:
     enabled: false
     url: "http://receiver.lan/data/aircraft.json"

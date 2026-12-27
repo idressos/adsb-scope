@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { normalizeFeed } from './normalize.js';
 import { PROVIDERS } from './providers.js';
 import { TokenBucket } from './token-bucket.js';
@@ -39,7 +40,7 @@ export class HttpSource {
         redirect: 'error',  // following one would be a second request the bucket never saw
       });
     } catch (err) {
-      throw new SourceError(err.name === 'TimeoutError' ? 'timed out' : `unreachable: ${err.cause?.code ?? err.message}`);
+      throw new SourceError(err.name === 'TimeoutError' ? 'timed out' : `unreachable: ${err.cause?.code ?? err.code ?? err.message}`);
     }
     if (!response.ok) {
       await response.body?.cancel();
@@ -56,6 +57,10 @@ export class HttpSource {
   }
 }
 
+// A receiver on this computer: its file is read directly, with no web server in between. It
+// is replaced in one step, so it is never seen half-written.
+const fromFile = async (url) => new Response(await readFile(new URL(url)));
+
 export function localSource(config, options = {}) {
   return new HttpSource({
     name: 'local',
@@ -64,6 +69,7 @@ export function localSource(config, options = {}) {
     onDemand: false,
     cooloffS: 0,
     failAfter: config.failover_after_errors ?? 5,
+    ...(config.url.startsWith('file:') ? { fetch: fromFile } : {}),
     ...options,
   });
 }
@@ -78,7 +84,7 @@ export function queryArea(home, radiusNm) {
 // provider twice cannot produce extra requests.
 const buckets = new Map();
 function sharedBucket(name) {
-  if (!buckets.has(name)) buckets.set(name, new TokenBucket(PROVIDERS[name].minIntervalMs));
+  if (!buckets.has(name)) buckets.set(name, new TokenBucket(PROVIDERS[name].minIntervalMs, undefined, { startEmpty: true }));
   return buckets.get(name);
 }
 

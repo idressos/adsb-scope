@@ -36,7 +36,7 @@
           "type": "object", "additionalProperties": false, "required": ["enabled", "url"],
           "properties": {
             "enabled": { "type": "boolean" },
-            "url": { "type": "string", "pattern": "^https?://" },
+            "url": { "type": "string", "pattern": "^(https?|file)://" },
             "poll_ms": { "type": "integer", "minimum": 250 },
             "failover_after_errors": { "type": "integer", "minimum": 1 }
           }
