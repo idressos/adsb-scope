@@ -16,6 +16,8 @@ static link_status_t s_status;
 static bool s_was_up;
 static link_detail_t s_detail;
 static bool s_detail_fresh;
+static char s_airspace[LINK_DETAIL_MAX + 1];
+static bool s_airspace_fresh;
 static atomic_uint s_selected;
 static atomic_bool s_paused;
 static StaticSemaphore_t s_lock_storage;
@@ -133,6 +135,30 @@ bool link_take_detail(link_detail_t *detail)
     if (fresh) {
         *detail = s_detail;
         s_detail_fresh = false;
+    }
+    xSemaphoreGive(s_lock);
+    return fresh;
+}
+
+void link_put_airspace(const char *json, size_t length)
+{
+    if (length > LINK_DETAIL_MAX) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    memcpy(s_airspace, json, length);
+    s_airspace[length] = '\0';
+    s_airspace_fresh = true;
+    xSemaphoreGive(s_lock);
+}
+
+bool link_take_airspace(char json[LINK_DETAIL_MAX + 1])
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const bool fresh = s_airspace_fresh;
+    if (fresh) {
+        strcpy(json, s_airspace);
+        s_airspace_fresh = false;
     }
     xSemaphoreGive(s_lock);
     return fresh;

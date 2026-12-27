@@ -51,6 +51,10 @@ bool link_paused(void);
 void link_put_detail(uint32_t icao, const char *json, size_t length);  // NULL if not found
 bool link_take_detail(link_detail_t *detail);                         // true if it is new
 
+// The body of /airspace.json.
+void link_put_airspace(const char *json, size_t length);
+bool link_take_airspace(char json[LINK_DETAIL_MAX + 1]);  // true if it is new
+
 // For the transport. link_back_buffer is private to it until link_publish hands it over.
 link_frame_t *link_back_buffer(void);
 void link_publish(void);

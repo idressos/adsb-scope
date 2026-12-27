@@ -23,6 +23,7 @@ static const char *TAG = "wifi";
 #define BACKOFF_MIN_MS 1000
 #define BACKOFF_MAX_MS 30000
 #define DETAIL_US      2000000
+#define AIRSPACE_US    60000000
 
 typedef struct {
     char    ssid[33], password[65], hostname[33], host[254];
@@ -139,6 +140,21 @@ static void fetch_detail(const wanted_t *now)
     // A failure closes the connection, and the next frame poll reports it.
 }
 
+static void fetch_airspace(const wanted_t *now)
+{
+    static int64_t next;
+    static uint32_t connection;
+    const int64_t time = esp_timer_get_time();
+    if (time < next && connection == s_http.connects) {
+        return;
+    }
+    next = time + AIRSPACE_US;
+    connection = s_http.connects;
+    if (scope_http_fetch(&s_http, now->host, (uint16_t)now->port, "/airspace.json", false) == SCOPE_HTTP_BODY) {
+        link_put_airspace((const char *)s_http.body, s_http.body_length);
+    }
+}
+
 // Waits for the next poll, but attends to a new selection right away.
 static void wait_for_poll(const wanted_t *now, int64_t until)
 {
@@ -243,6 +259,7 @@ static void wifi_task(void *arg)
             link_publish();
         }
         fetch_detail(&now);
+        fetch_airspace(&now);
         wait_for_poll(&now, begun + now.poll_ms * 1000LL);
     }
 }
