@@ -13,7 +13,8 @@ Alerts, airspace frequencies and Bluetooth mode are still to come.
 | Tap an aircraft | select it and see its details |
 | Tap empty space | clear the selection |
 | Drag up or down | step through the aircraft in order of distance |
-| Swipe left or right | zoom out or in: 5, 10, 20, 40, 80, 160 NM |
+| Slide left or right | zoom out or in, smoothly, from 5 to 160 NM |
+| Turn the board on its side | the picture follows, with its own layout. `auto_rotate` turns this off |
 | Press BOOT | switch between scope and list; tap a row to go to that aircraft |
 | Hold BOOT | diagnostics |
 | Lay it face down | screen off, and no more requests until it is turned over |

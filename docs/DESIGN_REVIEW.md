@@ -138,3 +138,10 @@ aircraft are all parked. **Done:** left out unless `show_ground` is set.
 
 **B18. The scope is 336 pixels wide, not the full 368.** At full width it leaves 80 pixels for the
 status bar and the details of the selected aircraft together, which is not enough. **Done.**
+
+**B19. Zoom is continuous**, any whole number from 5 to 160 NM, instead of six steps. Asked for on
+2026-12-27 after using the board. **Done.**
+
+**B20. The picture turns with the board.** Also asked for on 2026-12-27. The panel cannot swap its
+axes, so each strip is turned in memory before it is sent; this costs no measurable time.
+On its side the board has a layout of its own. **Done.**
