@@ -27,6 +27,9 @@ void input_start(void);
 // When off, the picture stays upright in the normal position.
 void input_set_auto_rotate(bool on);
 
+// For the console: keep this orientation_t whatever the sensor says. -1 ends that.
+void input_force_orientation(int orientation);
+
 // False if nothing has happened. Never waits.
 bool input_take(input_event_t *event);
 

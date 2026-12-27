@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "driver/i2c_master.h"
 #include "esp_err.h"
 
 #define BOARD_LCD_W 368
@@ -24,6 +25,7 @@ typedef enum {
 esp_err_t board_init(void);
 
 board_revision_t board_revision(void);
+i2c_master_bus_handle_t board_i2c(void);
 const char *board_revision_name(void);
 
 // 0x00 to 0xFF.
@@ -33,10 +35,12 @@ esp_err_t board_set_brightness(uint8_t level);
 // chip did not answer; board_touch_reset may bring it back.
 esp_err_t board_touch(bool *touching, int *x, int *y);
 void board_touch_reset(void);
-esp_err_t board_acceleration(int16_t mg[3]);  // x, y, z in thousandths of g
+// How far the top edge, the right edge and the back point up, in thousandths of g. At rest
+// the edge that is uppermost reads about 1000.
+esp_err_t board_acceleration(int16_t mg[3]);
 bool board_boot_button(void);                 // true while pressed
 
-// Lying face up, z reads about -1000.
+// Lying face up, the back reads about -1000.
 #define BOARD_FACE_DOWN_SIGN 1
 
 #define BOARD_STRIP_PIXELS (BOARD_LCD_H * 16)

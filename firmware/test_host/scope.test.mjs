@@ -292,11 +292,12 @@ test('the picture follows the board, but not every wobble', async (t) => {
   const b = board(t);
   const hold = (from, ms, x, y) => Array.from({ length: ms / 200 }, (_, i) => `${from + i * 200},${x},${y}`).join(' ');
   const [TOP, LEFT, BOTTOM, RIGHT] = [0, 1, 2, 3];
-  const turns = await b.ask(`tilt ${hold(0, 1000, 88, 660)} ${hold(1000, 1000, 1000, 50)} ${hold(2000, 1000, 40, -990)} ${hold(3000, 1000, -800, 100)} ${hold(4000, 1000, 0, 700)}`);
-  assert.deepEqual(turns.map(([, o]) => o), [LEFT, BOTTOM, RIGHT, TOP]);
+  // Each reading is how far the top edge and the right edge point up.
+  const turns = await b.ask(`tilt ${hold(0, 1000, 660, 88)} ${hold(1000, 1000, 50, 550)} ${hold(2000, 1000, -990, 40)} ${hold(3000, 1000, 100, -800)} ${hold(4000, 1000, 700, 0)}`);
+  assert.deepEqual(turns.map(([, o]) => o), [RIGHT, BOTTOM, LEFT, TOP]);
   assert.ok(turns.every(([ms], i) => ms - (i + 1) * 1000 === 400));
-  assert.deepEqual(await b.ask(`tilt ${hold(0, 1000, 1000, 0)} ${hold(1000, 2000, 30, -20)}`), [[400, LEFT]], 'flat on the table keeps the last one');
-  assert.deepEqual(await b.ask(`tilt ${hold(0, 200, 1000, 0)} ${hold(200, 1000, 0, 900)} ${hold(1200, 2000, 700, 700)}`), [], 'a knock or a diagonal changes nothing');
+  assert.deepEqual(await b.ask(`tilt ${hold(0, 1000, 0, 1000)} ${hold(1000, 2000, 30, -20)}`), [[400, RIGHT]], 'flat on the table keeps the last one');
+  assert.deepEqual(await b.ask(`tilt ${hold(0, 200, 0, 1000)} ${hold(200, 1000, 900, 0)} ${hold(1200, 2000, 700, 700)}`), [], 'a knock or a diagonal changes nothing');
 });
 
 test('turned pixels land where touches say they are', async (t) => {

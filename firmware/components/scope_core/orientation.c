@@ -6,14 +6,13 @@
 #define MARGIN_MG 200     // and how much more than the edge beside it
 #define HOLD_US   400000
 
-bool orientation_feed(orientation_state_t *s, int64_t now, int x_mg, int y_mg)
+bool orientation_feed(orientation_state_t *s, int64_t now, int top_mg, int right_mg)
 {
-    // The sensor's y points to the top edge and its x to the left edge.
     orientation_t seen = s->current;
-    if (abs(y_mg) > TILT_MG && abs(y_mg) > abs(x_mg) + MARGIN_MG) {
-        seen = y_mg > 0 ? TOP_UP : BOTTOM_UP;
-    } else if (abs(x_mg) > TILT_MG && abs(x_mg) > abs(y_mg) + MARGIN_MG) {
-        seen = x_mg > 0 ? LEFT_UP : RIGHT_UP;
+    if (abs(top_mg) > TILT_MG && abs(top_mg) > abs(right_mg) + MARGIN_MG) {
+        seen = top_mg > 0 ? TOP_UP : BOTTOM_UP;
+    } else if (abs(right_mg) > TILT_MG && abs(right_mg) > abs(top_mg) + MARGIN_MG) {
+        seen = right_mg > 0 ? RIGHT_UP : LEFT_UP;
     }
     if (seen == s->current || seen != s->candidate) {
         s->candidate = seen;

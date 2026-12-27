@@ -17,9 +17,10 @@ typedef struct {
     int64_t since_us;
 } orientation_state_t;
 
-// Feed accelerometer readings in thousandths of g. True when `current` has just changed.
+// Feed accelerometer readings in thousandths of g: how far the top edge and the right edge
+// point up. True when `current` has just changed.
 // Lying flat gives no direction, so the last one stays.
-bool orientation_feed(orientation_state_t *state, int64_t now, int x_mg, int y_mg);
+bool orientation_feed(orientation_state_t *state, int64_t now, int top_mg, int right_mg);
 
 static inline bool orientation_is_wide(orientation_t o)
 {

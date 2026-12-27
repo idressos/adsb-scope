@@ -24,6 +24,7 @@ static const char *TAG = "input";
 
 static QueueHandle_t s_queue;
 static atomic_bool s_auto_rotate = true;
+static atomic_int s_forced = -1;
 static orientation_t s_orientation;
 static input_status_t s_status;  // for people to look at; torn reads do no harm
 
@@ -45,6 +46,11 @@ input_status_t input_status(void)
 void input_set_auto_rotate(bool on)
 {
     atomic_store(&s_auto_rotate, on);
+}
+
+void input_force_orientation(int orientation)
+{
+    atomic_store(&s_forced, orientation);
 }
 
 static void send_simple(input_type_t type)
@@ -114,7 +120,8 @@ static void check_motion(int64_t now)
 
     static orientation_state_t turning;
     orientation_feed(&turning, now, mg[0], mg[1]);
-    const orientation_t wanted = atomic_load(&s_auto_rotate) ? turning.current : TOP_UP;
+    const int forced = atomic_load(&s_forced);
+    const orientation_t wanted = forced >= 0 ? (orientation_t)forced : atomic_load(&s_auto_rotate) ? turning.current : TOP_UP;
     if (wanted != s_orientation) {
         s_orientation = wanted;
         input_inject((input_event_t) {.type = INPUT_TURNED, .x = (int16_t)wanted});
