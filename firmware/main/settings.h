@@ -30,5 +30,15 @@ bool settings_reload(void);
 // Adopt new settings and write them to config.json and NVS.
 esp_err_t settings_save(const config_t *config);
 
+// Small values that outlive a restart, in NVS. Safe from any task. Missing ones read as 0 or
+// false. A value is only written if it differs, to spare the flash.
+uint32_t settings_load_number(const char *key);
+void settings_store_number(const char *key, uint32_t value);
+bool settings_load_text(const char *key, char *out, size_t size);
+void settings_store_text(const char *key, const char *value);
+
+// Unix time in seconds, for the log. Until this is called, lines carry only the uptime.
+void settings_set_clock(int64_t unix_s);
+
 // Append a line to logs/log.txt, or hold it until the PC lets go of the drive.
 void settings_log(const char *format, ...) __attribute__((format(printf, 1, 2)));

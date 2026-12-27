@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "drive.h"
@@ -30,6 +31,44 @@ static char s_error[CONFIG_ERR_MAX];
 static uint32_t s_boot_count;
 static char s_text[CONFIG_JSON_MAX + 1];  // file contents, both ways
 static char s_held[1024];                 // log lines waiting for the drive
+
+static int64_t s_clock_offset_s;  // unix time minus uptime; 0 if not known
+
+uint32_t settings_load_number(const char *key)
+{
+    uint32_t value = 0;
+    nvs_get_u32(s_nvs, key, &value);
+    return value;
+}
+
+void settings_store_number(const char *key, uint32_t value)
+{
+    uint32_t old;
+    if (nvs_get_u32(s_nvs, key, &old) != ESP_OK || old != value) {
+        nvs_set_u32(s_nvs, key, value);
+        nvs_commit(s_nvs);
+    }
+}
+
+bool settings_load_text(const char *key, char *out, size_t size)
+{
+    return nvs_get_str(s_nvs, key, out, &size) == ESP_OK;
+}
+
+void settings_store_text(const char *key, const char *value)
+{
+    char old[128];
+    size_t size = sizeof(old);
+    if (nvs_get_str(s_nvs, key, old, &size) != ESP_OK || strcmp(old, value) != 0) {
+        nvs_set_str(s_nvs, key, value);
+        nvs_commit(s_nvs);
+    }
+}
+
+void settings_set_clock(int64_t unix_s)
+{
+    s_clock_offset_s = unix_s - esp_timer_get_time() / 1000000;
+}
 
 static void write_log(const char *text)
 {
@@ -57,13 +96,19 @@ static void flush_log(void)
 
 void settings_log(const char *format, ...)
 {
-    char message[160], line[224];
+    char message[200], line[288];
     va_list args;
     va_start(args, format);
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
     ESP_LOGI(TAG, "%s", message);
-    snprintf(line, sizeof(line), "boot %lu, %lld s: %s\r\n", (unsigned long)s_boot_count, esp_timer_get_time() / 1000000, message);
+    char when[32] = "";
+    if (s_clock_offset_s) {
+        const time_t now = (time_t)(s_clock_offset_s + esp_timer_get_time() / 1000000);
+        struct tm utc;
+        strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%SZ, ", gmtime_r(&now, &utc));
+    }
+    snprintf(line, sizeof(line), "%sboot %lu, %lld s: %s\r\n", when, (unsigned long)s_boot_count, esp_timer_get_time() / 1000000, message);
     if (strlen(s_held) + strlen(line) < sizeof(s_held)) {
         strcat(s_held, line);
     }
