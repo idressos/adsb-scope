@@ -1,5 +1,7 @@
 #include "board.h"
 
+#include <string.h>
+
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "esp_attr.h"
@@ -39,7 +41,7 @@ static const char *TAG = "board";
 
 #define V2_COLUMN_OFFSET 16
 
-#define FILL_ROWS 16
+#define STRIP_ROWS 16
 
 static const sh8601_lcd_init_cmd_t v1_init[] = {
     {0x11, NULL, 0, 120},
@@ -74,7 +76,7 @@ static board_revision_t s_revision;
 
 static StaticSemaphore_t s_flush_done_storage;
 static SemaphoreHandle_t s_flush_done;
-static DMA_ATTR uint16_t s_fill_buf[BOARD_LCD_W * FILL_ROWS];
+static DMA_ATTR uint16_t s_strip[BOARD_LCD_W * STRIP_ROWS];
 
 static bool IRAM_ATTR on_flush_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)
 {
@@ -131,7 +133,7 @@ static esp_err_t init_panel(void)
     s_flush_done = xSemaphoreCreateBinaryStatic(&s_flush_done_storage);
 
     const spi_bus_config_t bus = SH8601_PANEL_BUS_QSPI_CONFIG(
-        PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, sizeof(s_fill_buf));
+        PIN_LCD_SCK, PIN_LCD_D0, PIN_LCD_D1, PIN_LCD_D2, PIN_LCD_D3, sizeof(s_strip));
     ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "spi bus");
 
     const esp_lcd_panel_io_spi_config_t io = SH8601_PANEL_IO_QSPI_CONFIG(PIN_LCD_CS, on_flush_done, NULL);
@@ -163,10 +165,9 @@ static esp_err_t init_panel(void)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "panel reset");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init");
 
-    // Panel RAM is random at power-up. Clear it while the brightness is still zero.
-    ESP_RETURN_ON_ERROR(board_fill_rect(0, 0, BOARD_LCD_W, BOARD_LCD_H, 0), TAG, "clear");
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "display on");
-    return board_set_brightness(0xFF);
+    // Panel RAM is random at power-up, so the brightness stays at zero until the caller has
+    // drawn something.
+    return esp_lcd_panel_disp_on_off(s_panel, true);
 }
 
 esp_err_t board_init(void)
@@ -196,18 +197,17 @@ esp_err_t board_set_brightness(uint8_t level)
     return esp_lcd_panel_io_tx_param(s_panel_io, (0x02 << 24) | (0x51 << 8), &level, 1);
 }
 
-esp_err_t board_fill_rect(int x, int y, int w, int h, uint16_t color)
+esp_err_t board_draw(int x, int y, int w, int h, const uint16_t *pixels, int stride)
 {
     ESP_RETURN_ON_FALSE(((x | y | w | h) & 1) == 0 && w > 0 && h > 0 && x >= 0 && y >= 0
                         && x + w <= BOARD_LCD_W && y + h <= BOARD_LCD_H,
                         ESP_ERR_INVALID_ARG, TAG, "bad rect %d,%d %dx%d", x, y, w, h);
-    for (int i = 0; i < w * FILL_ROWS; i++) {
-        s_fill_buf[i] = color;
-    }
-    for (int row = 0; row < h; row += FILL_ROWS) {
-        const int rows = h - row < FILL_ROWS ? h - row : FILL_ROWS;
-        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, x, y + row, x + w, y + row + rows, s_fill_buf),
-                            TAG, "draw");
+    for (int row = 0; row < h; row += STRIP_ROWS) {
+        const int rows = h - row < STRIP_ROWS ? h - row : STRIP_ROWS;
+        for (int i = 0; i < rows; i++) {
+            memcpy(s_strip + i * w, pixels + (row + i) * stride, w * sizeof(uint16_t));
+        }
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, x, y + row, x + w, y + row + rows, s_strip), TAG, "draw");
         ESP_RETURN_ON_FALSE(xSemaphoreTake(s_flush_done, pdMS_TO_TICKS(200)) == pdTRUE, ESP_ERR_TIMEOUT, TAG, "flush");
     }
     return ESP_OK;

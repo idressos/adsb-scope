@@ -18,7 +18,7 @@ typedef enum {
     BOARD_REV_V2,  // CO5300 panel, CST820 touch
 } board_revision_t;
 
-// Resets the panel and touch, detects the revision, and starts the panel at full
+// Resets the panel and touch, detects the revision, and starts the panel at zero
 // brightness. Call once.
 esp_err_t board_init(void);
 
@@ -28,6 +28,7 @@ const char *board_revision_name(void);
 // 0x00 to 0xFF.
 esp_err_t board_set_brightness(uint8_t level);
 
-// Blocks until the pixels are on the panel. x, y, w and h must be even: both panel
-// controllers address pixels in pairs.
-esp_err_t board_fill_rect(int x, int y, int w, int h, uint16_t color);
+// Sends a rectangle of pixels and blocks until it is on the panel. `stride` is the width of
+// the source image in pixels. x, y, w and h must be even: both panel controllers address
+// pixels in pairs.
+esp_err_t board_draw(int x, int y, int w, int h, const uint16_t *pixels, int stride);
