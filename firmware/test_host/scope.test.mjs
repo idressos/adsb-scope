@@ -130,6 +130,11 @@ test('labels never overlap, stay put, and an emergency always has one', async (t
     }));
     for (const { icao, slot, box, labelBox: l, x, y } of items) {
       if (icao === 904) assert.notEqual(slot, 4);
+      else if (l[2] > l[0]) {
+        for (const o of items) {
+          assert.ok(o.icao === icao || o.x + 8 <= l[0] || o.x - 8 >= l[2] || o.y + 8 <= l[1] || o.y - 8 >= l[3], `label of ${icao} covers ${o.icao}`);
+        }
+      }
       if (l[2] > l[0]) assert.ok(box[0] <= l[0] && box[1] <= l[1] && box[2] >= l[2] && box[3] >= l[3]);
       assert.ok((x - 184) ** 2 + (y - 200) ** 2 <= 168 ** 2 + 340);
       if (previous.has(icao)) { seen += 1; hops += previous.get(icao) !== slot; }
@@ -137,6 +142,14 @@ test('labels never overlap, stay put, and an emergency always has one', async (t
     previous = new Map(items.map((i) => [i.icao, i.slot]));
   }
   assert.ok(hops / seen < 0.05, `${hops} of ${seen} labels changed side`);
+});
+
+test('a label keeps clear of its own direction line', async (t) => {
+  const b = board(t);
+  const go = (icao, velEastMs, velNorthMs) => target({ icao, northM: icao * 20_000 - 50_000, velEastMs, velNorthMs });
+  await b.accept(0, frame(1, [go(1, 250, 0), go(2, -250, 0), go(3, 0, 250), go(4, 0, -250)]));
+  const slots = Object.fromEntries((await b.layout(0)).map((i) => [i.icao, i.slot]));
+  assert.deepEqual(slots, { 1: 1, 2: 0, 3: 0, 4: 0 });
 });
 
 test('a label falls back to the registration', async (t) => {

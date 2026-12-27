@@ -192,8 +192,25 @@ static bool overlap(const scope_box_t *a, const scope_box_t *b)
     return a->x1 < b->x2 && b->x1 < a->x2 && a->y1 < b->y2 && b->y1 < a->y2;
 }
 
+// True if the leader line runs out through this side.
+static bool in_the_way(const scope_item_t *item, int slot)
+{
+    const int x = item->lead_x, y = item->lead_y;
+    if (abs(x) <= SCOPE_ICON_SIZE / 2 && abs(y) <= SCOPE_ICON_SIZE / 2) {
+        return false;  // hidden under the symbol
+    }
+    switch (slot) {
+    case SCOPE_LABEL_RIGHT: return x > 0 && x >= abs(y);
+    case SCOPE_LABEL_LEFT:  return x < 0 && -x >= abs(y);
+    case SCOPE_LABEL_ABOVE: return y < 0 && -y >= abs(x);
+    default:                return y > 0 && y >= abs(x);
+    }
+}
+
 void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t now)
 {
+    static scope_item_t others[SCOPE_PROTO_MAX_TARGETS];
+    const int other_count = scope_layout(core, view, now, others);
     scope_box_t taken[SCOPE_PROTO_MAX_TARGETS];
     int count = 0;
     // Emergencies choose first, then the watchlist, then the rest from the centre outwards.
@@ -208,9 +225,11 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
             // Try the current side first, so that labels do not hop about.
             const uint8_t current = t->label_slot;
             t->label_slot = SCOPE_LABEL_HIDDEN;
-            for (int attempt = -1; attempt < SCOPE_LABEL_HIDDEN; attempt++) {
-                const uint8_t slot = attempt < 0 ? current : (uint8_t)attempt;
-                if (slot == SCOPE_LABEL_HIDDEN) {
+            // The second round accepts a side that the leader line crosses. Only important
+            // aircraft may cover another symbol, and then only if nothing else is free.
+            for (int attempt = 0; attempt < (rank < 2 ? 20 : 10); attempt++) {
+                const uint8_t slot = attempt % 5 == 0 ? current : (uint8_t)(attempt % 5 - 1);
+                if (slot == SCOPE_LABEL_HIDDEN || in_the_way(&item, slot) != (attempt / 5 % 2 == 1)) {
                     continue;
                 }
                 item.label_slot = slot;
@@ -218,6 +237,10 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
                 bool clear = box.x1 >= view->cx - view->radius - 14 && box.x2 <= view->cx + view->radius + 14;
                 for (int k = 0; k < count && clear; k++) {
                     clear = !overlap(&box, &taken[k]);
+                }
+                for (int k = 0; k < other_count && clear && attempt < 10; k++) {
+                    const scope_box_t symbol = {others[k].x - 8, others[k].y - 8, others[k].x + 8, others[k].y + 8};
+                    clear = others[k].icao == item.icao || !overlap(&box, &symbol);
                 }
                 if (clear) {
                     t->label_slot = slot;
