@@ -95,7 +95,7 @@ int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text)
     for (int i = 0; i < 16; i++) {
         shade[i] = BOARD_RGB565((color >> 16 & 0xFF) * i / 15, (color >> 8 & 0xFF) * i / 15, (color & 0xFF) * i / 15);
     }
-    while (*text && x >= 0 && y >= 0 && x + font->width <= s_width - UI_MARGIN && y + font->height <= s_height) {
+    while (*text && x >= 0 && y >= 0 && x + font->width <= s_width && y + font->height <= s_height) {
         const uint8_t *row = font->data + ui_glyph(&text) * font->height * font->stride;
         for (int gy = 0; gy < font->height; gy++, row += font->stride) {
             uint16_t *out = s_canvas + (y + gy) * s_width + x;

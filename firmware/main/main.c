@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "settings.h"
+#include "sound.h"
 #include "input.h"
 #include "link.h"
 #include "render.h"
@@ -58,6 +59,11 @@ void app_main(void)
     if (display != ESP_OK) {
         settings_log("display unavailable: %s", esp_err_to_name(display));
     }
+    const esp_err_t sound = display == ESP_OK ? sound_init(board_i2c()) : ESP_FAIL;
+    if (sound != ESP_OK) {
+        settings_log("sound unavailable: %s", esp_err_to_name(sound));
+    }
+    sound_set_volume(shown.config.alert_volume);
     const esp_err_t usb = console_start();
     if (usb != ESP_OK) {
         settings_log("USB unavailable: %s", esp_err_to_name(usb));
@@ -83,6 +89,7 @@ void app_main(void)
             }
             shown = latest;
             input_set_auto_rotate(shown.config.auto_rotate);
+            sound_set_volume(shown.config.alert_volume);
             if (display == ESP_OK) {
                 render_set_settings(&shown);
             }

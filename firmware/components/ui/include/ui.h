@@ -39,7 +39,7 @@ void ui_pixel(int x, int y, uint32_t color);
 const uint16_t *ui_canvas(void);  // ui_width() pixels to a row
 int ui_glyph(const char **text);  // reads one character and returns its place in a font
 
-// Draws on black and returns the x after the last character. Stops at the right margin.
+// Draws on black and returns the x after the last character. Stops at the edge of the canvas.
 // Text is UTF-8; characters the font lacks appear as '?'.
 int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text);
 

@@ -16,12 +16,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "alert.h"
 #include "flat_json.h"
 #include "icons.h"
 #include "input.h"
 #include "link.h"
 #include "orientation.h"
 #include "scope_core.h"
+#include "sound.h"
 #include "ui.h"
 
 static const char *TAG = "render";
@@ -39,6 +41,10 @@ static const uint32_t palette[16] = {
 };
 #define TAP_REACH 20
 #define COLOR_ALERT 0xFF3838
+#define BORDER 6
+#define FEED_TOO_OLD_MS 15000  // no alerts from data older than this
+#define ALARM_REPEAT_US (10 * 1000000LL)
+#define ALARM_REPEATS   6
 #define COLOR_RING  0x1E4A44
 #define COLOR_TICK  0x3C7A70
 
@@ -63,6 +69,10 @@ typedef enum { PAGE_NONE, PAGE_SETUP, PAGE_SCOPE, PAGE_LIST, PAGE_DIAGNOSTICS } 
 static page_t s_chosen = PAGE_SCOPE;  // what the button last asked for
 static int64_t s_active_us;           // when the user last did something
 static bool s_dimmed, s_blank;
+static alert_state_t s_alerts;
+static int s_border;                  // brightness of the alert frame, 0 to 15
+static uint32_t s_border_color;
+static bool s_ring_lit;
 static bool s_turned = true;          // the layout has to be made again
 static atomic_bool s_overlay;
 static atomic_bool s_screenshot_wanted;
@@ -146,7 +156,22 @@ static void draw_leader(const strip_t *s, const scope_item_t *item, uint32_t col
     }
 }
 
-static void draw_ring(const strip_t *s, const scope_item_t *item)
+static void draw_border(const strip_t *s)
+{
+    const int right = ui_width() - BORDER, bottom = ui_height() - BORDER;
+    for (int row = 0; row < s->h; row++) {
+        const int y = s->y + row;
+        uint16_t *out = s->pixels + row * s->w;
+        for (int col = 0; col < s->w; col++) {
+            const int x = s->x + col;
+            if (x < BORDER || x >= right || y < BORDER || y >= bottom) {
+                out[col] = blend(out[col], s_border_color, s_border);
+            }
+        }
+    }
+}
+
+static void draw_ring(const strip_t *s, const scope_item_t *item, uint32_t color)
 {
     const int inner = (SCOPE_RING_RADIUS - 1) * (SCOPE_RING_RADIUS - 1), outer = SCOPE_RING_RADIUS * SCOPE_RING_RADIUS;
     for (int dy = -SCOPE_RING_RADIUS; dy <= SCOPE_RING_RADIUS; dy++) {
@@ -154,7 +179,7 @@ static void draw_ring(const strip_t *s, const scope_item_t *item)
         for (int dx = -SCOPE_RING_RADIUS; dx <= SCOPE_RING_RADIUS && y >= 0 && y < s->h; dx++) {
             const int x = item->x + dx - s->x, d = dx * dx + dy * dy;
             if (x >= 0 && x < s->w && d >= inner && d <= outer) {
-                s->pixels[y * s->w + x] = blend(s->pixels[y * s->w + x], UI_WHITE, 13);
+                s->pixels[y * s->w + x] = blend(s->pixels[y * s->w + x], color, 13);
             }
         }
     }
@@ -180,8 +205,12 @@ static void compose(const strip_t *s, const scope_item_t *items, int count)
         const int half = SCOPE_ICON_SIZE / 2;
         draw_mask(s, item->x - half, item->y - half, SCOPE_ICON_SIZE, SCOPE_ICON_SIZE,
                   icons[item->heading == SCOPE_NO_HEADING ? SCOPE_ICON_HEADINGS : item->heading], SCOPE_ICON_SIZE / 2, color);
-        if (item->selected) {
-            draw_ring(s, item);
+        if (s_alerts.active.kind != ALERT_NONE && item->icao == s_alerts.active.icao) {
+            if (s_ring_lit) {
+                draw_ring(s, item, s_border_color);
+            }
+        } else if (item->selected) {
+            draw_ring(s, item, UI_WHITE);
         }
         const scope_box_t label = scope_label_box(item);
         if (label.x2 > label.x1) {
@@ -192,6 +221,9 @@ static void compose(const strip_t *s, const scope_item_t *items, int count)
                 draw_mask(s, x, label.y1, font_label.width, SCOPE_LABEL_H, glyph, font_label.stride, color);
             }
         }
+    }
+    if (s_border) {
+        draw_border(s);
     }
 }
 
@@ -205,8 +237,16 @@ static bool flush(const scope_item_t *items, int count)
         while (bits) {
             const int first = __builtin_ctz(bits);
             const int length = __builtin_ctz(~(bits >> first));
-            bits &= ~(((1u << length) - 1) << first);
-            int x = first * TILE, y = row * TILE, w = length * TILE, h = TILE;
+            const uint32_t run = ((1u << length) - 1) << first;
+            bits &= ~run;
+            // Take the same tiles of the rows below along: many small pushes cost more than one
+            // large one.
+            int rows = 1;
+            while (row + rows < ui_height() / TILE && (s_dirty[row + rows] & (run | run << 1 | run >> 1)) == run
+                   && (rows + 1) * length * TILE * TILE <= BOARD_STRIP_PIXELS) {
+                s_dirty[row + rows++] &= ~run;
+            }
+            int x = first * TILE, y = row * TILE, w = length * TILE, h = rows * TILE;
             uint16_t *out = board_strip();
             const strip_t strip = {s_orientation == TOP_UP ? out : upright, x, y, w, h};
             compose(&strip, items, count);
@@ -237,6 +277,7 @@ typedef struct {
 #define FACTS      10
 #define ROWS       15
 static field_t s_top, s_clock, s_range, s_mode;
+static field_t s_airspace, s_frequency[2];
 static field_t s_facts[FACTS];
 static field_t s_rows[ROWS];
 static uint32_t s_row_icao[ROWS];
@@ -260,6 +301,9 @@ static void lay_out_screen(page_t page)
         for (int i = 0; i < FACTS; i++) {
             s_facts[i] = (field_t) {.x = 14, .y = (int16_t)(70 + i * 25), .w = 110, .font = &font_small};
         }
+        s_airspace = (field_t) {.x = 384, .y = 8, .w = 44, .font = &font_small};
+        s_frequency[0] = (field_t) {.x = 366, .y = 29, .w = 72, .font = &font_label};
+        s_frequency[1] = (field_t) {.x = 384, .y = 46, .w = 56, .font = &font_label};
         s_row_y = 38;
         s_row_height = 21;
         if (page != PAGE_SCOPE) {  // no circle to keep clear of
@@ -276,6 +320,9 @@ static void lay_out_screen(page_t page)
             s_facts[i] = (field_t) {.x = (int16_t)(i < 2 ? 24 : 34), .y = (int16_t)(374 + i * 22), .w = (int16_t)(i < 2 ? 320 : 300),
                                     .font = &font_small, .centered = true};
         }
+        s_airspace = (field_t) {.x = 16, .y = 32, .w = 44, .font = &font_small};
+        s_frequency[0] = (field_t) {.x = 262, .y = 32, .w = 90, .font = &font_label};
+        s_frequency[1] = (field_t) {.x = 294, .y = 50, .w = 58, .font = &font_label};
         s_row_y = 40;
         s_row_height = 26;
     }
@@ -480,13 +527,16 @@ static void collect_facts(const scope_target_t *r, facts_t *f)
     }
 }
 
-static void show_lines(const facts_t *f, uint32_t color)
+// `name_too` is false when an alert is about to fill the place of the name.
+static void show_lines(const facts_t *f, uint32_t color, bool name_too)
 {
     char line[96] = "", word[48];
     add_word(line, sizeof(line), f->name);
     add_word(line, sizeof(line), f->registration);
     add_word(line, sizeof(line), f->type);
-    set_field(&s_facts[0], UI_WHITE, line[0] ? line : "no name received");
+    if (name_too) {
+        set_field(&s_facts[0], UI_WHITE, line[0] ? line : "no name received");
+    }
 
     line[0] = '\0';
     // Drop whole words from a long name until the rest fits beside it.
@@ -535,15 +585,19 @@ static const char *column_line(char out[12], const char *text)
     return text + next;
 }
 
-static void show_column(const facts_t *f, uint32_t color)
+static void show_column(const facts_t *f, uint32_t color, bool name_too)
 {
     char who[2][12], line[32];
     const char *rest = column_line(who[0], f->who);
     column_line(who[1], rest);
     int row = 0;
-    set_field(&s_facts[row++], UI_WHITE, f->name[0] ? f->name : "no name");
-    set_field(&s_facts[row++], UI_WHITE, f->registration);
-    set_field(&s_facts[row++], UI_WHITE, f->type);
+    if (name_too) {
+        set_field(&s_facts[row++], UI_WHITE, f->name[0] ? f->name : "no name");
+        set_field(&s_facts[row++], UI_WHITE, f->registration);
+        set_field(&s_facts[row++], UI_WHITE, f->type);
+    } else {
+        row = 3;
+    }
     set_field(&s_facts[row++], UI_GREY, who[0]);
     set_field(&s_facts[row++], UI_GREY, who[1]);
     set_field(&s_facts[row++], UI_GREY, s_detail.route);
@@ -554,6 +608,26 @@ static void show_column(const facts_t *f, uint32_t color)
     set_field(&s_facts[row++], color, f->speed);
     snprintf(line, sizeof(line), "%s %s", f->distance, f->bearing);
     set_field(&s_facts[row++], color, line);
+}
+
+// The alert takes the place of the first line, or of the first rows of the column.
+static void show_alert(void)
+{
+    const alert_t *alert = &s_alerts.active;
+    char line[48], code[8] = "";
+    if (alert->kind == ALERT_SQUAWK) {
+        snprintf(code, sizeof(code), "%04u", alert->code);
+    }
+    if (!wide()) {
+        snprintf(line, sizeof(line), "%s%s%s  %s", code, code[0] ? " " : "", alert_title(alert), alert->name);
+        set_field(&s_facts[0], s_border_color, line);
+        return;
+    }
+    char title[2][12];
+    column_line(title[1], column_line(title[0], alert_title(alert)));
+    set_field(&s_facts[0], s_border_color, code[0] ? code : title[0]);
+    set_field(&s_facts[1], s_border_color, code[0] ? title[0] : title[1]);
+    set_field(&s_facts[2], s_border_color, alert->name);
 }
 
 static void show_message(const char *text)
@@ -610,9 +684,12 @@ static void update_facts(int64_t now)
     } else if (track) {
         facts_t facts;
         collect_facts(&track->record, &facts);
-        (wide() ? show_column : show_lines)(&facts, palette[track->record.palette & 15]);
+        (wide() ? show_column : show_lines)(&facts, palette[track->record.palette & 15], s_alerts.active.kind == ALERT_NONE);
     } else {
         show_message("");
+    }
+    if (s_alerts.active.kind != ALERT_NONE && link.state == LINK_UP && !stale) {
+        show_alert();
     }
     if (atomic_load(&s_overlay)) {
         show_overlay(&link, now);
@@ -638,8 +715,43 @@ static void update_top(page_t page, int64_t now)
     set_field(&s_clock, UI_GREY, clock);
 }
 
+// Right-aligned, with the label in front if there is room for it.
+static void show_frequency(field_t *f, const char *label, const char *mhz)
+{
+    const int columns = f->w / f->font->width;
+    char text[32], line[40];
+    snprintf(text, sizeof(text), "%.12s %.11s", label, mhz);
+    if (!mhz[0] || !label[0] || ui_text_length(text) > columns) {
+        snprintf(text, sizeof(text), "%.11s", mhz);
+    }
+    // Part of a frequency looks like another frequency. All of it, or a dash.
+    if (ui_text_length(text) > columns || strlen(mhz) > 7) {
+        snprintf(text, sizeof(text), "-");
+    }
+    snprintf(line, sizeof(line), "%*s", mhz[0] ? columns : 0, text);
+    set_field(f, UI_GREY, line);
+}
+
+// Straight from the server's config by way of /airspace.json. A dash if that is empty.
+static void update_airspace(void)
+{
+    static char json[LINK_DETAIL_MAX + 1];
+    static char icao[8], label[2][16], mhz[2][12];
+    if (link_take_airspace(json)) {
+        flat_json_get(json, "icao", icao, sizeof(icao));
+        flat_json_get(json, "label1", label[0], sizeof(label[0]));
+        flat_json_get(json, "freq1", mhz[0], sizeof(mhz[0]));
+        flat_json_get(json, "label2", label[1], sizeof(label[1]));
+        flat_json_get(json, "freq2", mhz[1], sizeof(mhz[1]));
+    }
+    set_field(&s_airspace, UI_GREY, icao[0] ? icao : "-");
+    show_frequency(&s_frequency[0], label[0], mhz[0]);
+    show_frequency(&s_frequency[1], label[1], mhz[1]);
+}
+
 static void update_scope(int64_t now)
 {
+    update_airspace();
     char text[16];
     update_top(PAGE_SCOPE, now);
     snprintf(text, sizeof(text), "%d NM", s_view.range_nm);
@@ -774,6 +886,10 @@ static void act(const input_event_t *event, page_t page, int64_t now)
         return;
     }
     s_active_us = now;
+    if (s_alerts.active.kind != ALERT_NONE && (event->type == INPUT_TAP || event->type == INPUT_BUTTON || event->type == INPUT_BUTTON_LONG)) {
+        alert_acknowledge(&s_alerts, now);
+        return;
+    }
     if (s_dimmed) {
         return;  // the first touch only wakes the screen
     }
@@ -814,6 +930,56 @@ static void act(const input_event_t *event, page_t page, int64_t now)
     default:
         break;
     }
+}
+
+// Raises, animates and repeats alerts. Everything else about them follows from s_alerts.
+static void update_alerts(int64_t now)
+{
+    static int64_t sounded_us;
+    static int repeats;
+    const config_t *config = &s_settings.config;
+    const alert_enabled_t enabled = {config->alert_squawk, config->alert_watchlist, config->alert_rapid_descent, config->alert_orbiting};
+    const bool fresh = s_core.have_frame && !(s_core.header.flags & SCOPE_HDR_FEED_STALE)
+        && scope_feed_age_ms(&s_core, now) < FEED_TOO_OLD_MS;
+    const alert_t *alert = &s_alerts.active;
+    const bool raised = alert_update(&s_alerts, &s_core, &enabled, fresh, now);
+    if (raised) {
+        s_chosen = PAGE_SCOPE;
+        s_active_us = now;
+        select_aircraft(alert->icao, now);
+        bring_into_view(now);
+        repeats = 0;
+    }
+    const bool urgent = alert->kind == ALERT_SQUAWK;
+    if (raised || (urgent && fresh && repeats < ALARM_REPEATS && now - sounded_us > ALARM_REPEAT_US)) {
+        sound_play(urgent ? SOUND_ALARM : SOUND_NOTICE);
+        sounded_us = now;
+        repeats++;
+    }
+    if (alert->kind != ALERT_NONE) {
+        s_active_us = now;  // never dim during an alert
+        s_border_color = urgent ? COLOR_ALERT : UI_AMBER;
+    }
+
+    // An emergency pulses once a second in 8 steps each way; anything else is a steady frame.
+    const int step = (int)(now / 62500 % 16);
+    const int level = alert->kind == ALERT_NONE || !fresh ? 0 : urgent ? 1 + 2 * (step < 8 ? step : 15 - step) : 9;
+    const bool lit = now / 250000 % 2 == 0;
+    if (level != s_border) {
+        s_border = level;
+        mark(0, 0, ui_width(), BORDER);
+        mark(0, ui_height() - BORDER, ui_width(), ui_height());
+        mark(0, 0, BORDER, ui_height());
+        mark(ui_width() - BORDER, 0, ui_width(), ui_height());
+    }
+    if (lit != s_ring_lit && alert->kind != ALERT_NONE) {
+        for (int i = 0; i < s_item_count[s_shown]; i++) {
+            if (s_items[s_shown][i].icao == alert->icao) {
+                mark_item(&s_items[s_shown][i]);
+            }
+        }
+    }
+    s_ring_lit = lit;
 }
 
 static void update_brightness(int64_t now, bool force)
@@ -954,6 +1120,7 @@ static void render_task(void *arg)
             scope_place_labels(&s_core, &s_view, now);
         }
         receive_detail();
+        update_alerts(now);
         const int range = atomic_exchange(&s_wanted_range, 0);
         if (range) {
             s_precise_range = range << 16;
