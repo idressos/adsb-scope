@@ -180,7 +180,7 @@ def main():
     elif args.action == "screenshot":
         screenshot(board, args.values[0] if args.values else "screenshot.png")
     elif args.action in ("range", "input", "beep", "overlay"):
-        board.command(" ".join([args.action, *args.values]))
+        print("\n".join(board.command(" ".join([args.action, *args.values]))) or "ok")
     elif args.action == "logs":
         stream_logs(board)
     elif args.action == "console":
