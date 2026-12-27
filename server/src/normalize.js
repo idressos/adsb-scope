@@ -18,7 +18,8 @@ function normalizeAircraft(a) {
   const hex = /^(~?)([0-9a-f]{6})$/i.exec(text(a.hex));
   const lat = number(a.lat);
   const lon = number(a.lon);
-  if (!hex || lat === null || lon === null) return null;
+  // Address 000000 is what a badly set up transponder sends. The board uses 0 for "none".
+  if (!hex || hex[2] === '000000' || lat === null || lon === null) return null;
   const squawk = text(a.squawk);
   const category = text(a.category);
   return {
