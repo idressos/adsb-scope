@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "board.h"
@@ -17,6 +18,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "health.h"
 #include "input.h"
 #include "link.h"
 #include "render.h"
@@ -163,6 +165,13 @@ static void show_stats(void)
     reply("touch_errors: %lu", (unsigned long)input.touch_errors);
     reply("last_touch: %d %d", input.last_x, input.last_y);
     reply("acceleration_mg: %d %d %d", input.mg[0], input.mg[1], input.mg[2]);
+    const health_status_t health = health_status();
+    reply("crashes: %lu", (unsigned long)health.crashes);
+    reply("health_restarts: %lu", (unsigned long)health.restarts);
+    reply("longest_uptime_h: %lu", (unsigned long)health.longest_uptime_h);
+    reply("own_allocations: %lu", (unsigned long)health.own_allocations);
+    reply("heap_trend: %ld", (long)health.heap_trend);
+    reply("tick: %lu", (unsigned long)xTaskGetTickCount());
     reply("render_stack_spare: %lu", (unsigned long)r.stack_spare);
 }
 
@@ -291,6 +300,15 @@ static void run(char *line)
         show_status();
     } else if (strcmp(line, "logs") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         atomic_store(&s_logs_on, argument[1] == 'n');
+    } else if (strcmp(line, "fail") == 0 && argument) {  // to test the safety nets, see docs/RELIABILITY.md
+        if (strcmp(argument, "crash") == 0) {
+            abort();
+        } else if (strcmp(argument, "hang") == 0) {
+            render_hang();
+        } else if (strcmp(argument, "leak") == 0) {
+            while (heap_caps_malloc(1024, MALLOC_CAP_INTERNAL) && heap_caps_get_free_size(MALLOC_CAP_INTERNAL) > 20000) {
+            }
+        }
     } else if (strcmp(line, "reboot") == 0) {
         restart(false);
     } else if (strcmp(line, "bootloader") == 0) {
