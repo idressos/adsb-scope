@@ -3,7 +3,7 @@ import { AircraftDb } from './aircraft-db.js';
 import { loadConfig, watchConfig } from './config.js';
 import { createHttpServer } from './http-server.js';
 import { localSource, onlineSource, queryArea } from './http-source.js';
-import { createRecorder, replayFile, replaySynthetic } from './replay.js';
+import { createRecorder, replayFile, replaySynthetic, stressFeed } from './replay.js';
 import { ScopeBuilder } from './scope-builder.js';
 import { ScopeState } from './scope-state.js';
 import { SeenStore } from './seen-store.js';
@@ -14,7 +14,7 @@ const { values: args } = parseArgs({
   options: {
     config: { type: 'string', default: here('../config/config.yaml') },
     data: { type: 'string', default: here('../data') },
-    replay: { type: 'string' },  // a recording, or "synthetic"
+    replay: { type: 'string' },  // a recording, "synthetic" or "stress"
     record: { type: 'string' },
   },
 });
@@ -55,6 +55,7 @@ function startSources() {
 
 let stopReplay = null;
 if (args.replay === 'synthetic') stopReplay = replaySynthetic(() => config.home, onFeed);
+else if (args.replay === 'stress') stopReplay = replaySynthetic(() => config.home, onFeed, stressFeed);
 else if (args.replay) stopReplay = replayFile(args.replay, onFeed);
 else startSources();
 

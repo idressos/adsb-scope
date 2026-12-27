@@ -52,9 +52,24 @@ export function syntheticFeed(home, seconds) {
   return { now: seconds, aircraft };
 }
 
-export function replaySynthetic(home, onFeed) {
+// The hardest case for the display: 40 fast aircraft, all within 5 NM, so that at the closest
+// zoom something moves in nearly every frame.
+export function stressFeed(home, seconds) {
+  const aircraft = syntheticFeed(home, 0).aircraft.slice(0, 40).map((a, i) => {
+    const centre = advance(home.lat, home.lon, 1, (i * 137.5) % 360, Math.sqrt(i / 40) * 3.5 * NM_M);
+    const orbitM = (0.5 + (i % 5) * 0.2) * NM_M;
+    const speedKt = 480;
+    const angle = i * 50 + (((speedKt * NM_M) / 3600) * seconds / orbitM) * (180 / Math.PI);
+    const { lat, lon } = advance(centre.lat, centre.lon, 1, angle % 360, orbitM);
+    const track = (angle + 90) % 360;
+    return { ...a, lat, lon, positionAgeS: 0, onGround: false, altitudeFt: 1000 + i * 1000, speedKt, track, headingDeg: track, squawk: 1000 };
+  });
+  return { now: seconds, aircraft };
+}
+
+export function replaySynthetic(home, onFeed, feedAt = syntheticFeed) {
   const start = performance.now();
-  const send = () => onFeed(syntheticFeed(home(), (performance.now() - start) / 1000));
+  const send = () => onFeed(feedAt(home(), (performance.now() - start) / 1000));
   send();
   const timer = setInterval(send, 1000);
   return () => clearInterval(timer);

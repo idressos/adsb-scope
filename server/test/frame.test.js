@@ -3,7 +3,7 @@ import test from 'node:test';
 import { distanceBearing, project, projectVelocity } from '../src/geo.js';
 import { normalizeFeed } from '../src/normalize.js';
 import { decodeFrame, encodeFrame, frameEtag } from '../src/protocol.js';
-import { SYNTHETIC, syntheticFeed } from '../src/replay.js';
+import { SYNTHETIC, stressFeed, syntheticFeed } from '../src/replay.js';
 import { ScopeBuilder } from '../src/scope-builder.js';
 import { ScopeState, utcOffsetMinutes } from '../src/scope-state.js';
 
@@ -174,4 +174,8 @@ test('synthetic traffic exercises the cap, an emergency and a fading target', ()
   assert.ok(result.total > 40);
   assert.equal(result.targets.find((t) => t.icao === SYNTHETIC.emergency).flags.emergency, true);
   near(result.targets.find((t) => t.icao === SYNTHETIC.fading).ageS, 30, 0.01);
+});
+
+test('stress traffic keeps 40 aircraft inside the closest range', () => {
+  for (let s = 0; s < 120; s += 7) assert.equal(build(stressFeed(config.home, s).aircraft, { radius_nm: 5 }).total, 40);
 });
