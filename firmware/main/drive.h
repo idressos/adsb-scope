@@ -12,6 +12,11 @@
 esp_err_t drive_init(void);
 bool drive_is_ours(void);
 
+// Around any use of files under DRIVE_PATH. While locked, the PC cannot take the drive. False,
+// with nothing locked, if the PC has it. Keep it short: USB waits meanwhile.
+bool drive_lock(void);
+void drive_unlock(void);
+
 // True once each time the PC has ejected the drive or gone away.
 bool drive_was_released(void);
 

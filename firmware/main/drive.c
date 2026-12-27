@@ -8,6 +8,9 @@
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "ff.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "tinyusb_msc.h"
 #include "wear_levelling.h"
 
@@ -19,7 +22,9 @@ static const char *TAG = "drive";
 static tinyusb_msc_storage_handle_t s_storage;
 static wl_handle_t s_wl = WL_INVALID_HANDLE;
 static atomic_bool s_released;
-static atomic_bool s_switching;  // the change of owner is our own doing
+static _Atomic(TaskHandle_t) s_switcher;  // set while a change of owner is our own doing
+static SemaphoreHandle_t s_files;         // held while files are open, or while the PC takes over
+static bool s_held_for_pc;
 static bool s_borrowed;
 static atomic_bool s_pc_saw_no_disk;
 
@@ -39,10 +44,41 @@ bool __wrap_tud_msc_test_unit_ready_cb(uint8_t lun)
 
 static void on_storage_event(tinyusb_msc_storage_handle_t handle, tinyusb_msc_event_t *event, void *arg)
 {
-    if (event->id == TINYUSB_MSC_EVENT_MOUNT_COMPLETE && event->mount_point == TINYUSB_MSC_STORAGE_MOUNT_APP
-        && !atomic_load(&s_switching)) {
+    if (atomic_load(&s_switcher) == xTaskGetCurrentTaskHandle()) {
+        return;
+    }
+    // From here on it is the USB task, acting for the PC. It says START just before it takes
+    // the file system away.
+    if (event->id == TINYUSB_MSC_EVENT_MOUNT_START) {
+        xSemaphoreTake(s_files, portMAX_DELAY);
+        s_held_for_pc = true;
+        return;
+    }
+    if (s_held_for_pc) {
+        s_held_for_pc = false;
+        xSemaphoreGive(s_files);
+    }
+    if (event->id == TINYUSB_MSC_EVENT_MOUNT_COMPLETE && event->mount_point == TINYUSB_MSC_STORAGE_MOUNT_APP) {
         atomic_store(&s_released, true);
     }
+}
+
+bool drive_lock(void)
+{
+    if (!s_files) {
+        return false;
+    }
+    xSemaphoreTake(s_files, portMAX_DELAY);
+    if (!drive_is_ours()) {
+        xSemaphoreGive(s_files);
+        return false;
+    }
+    return true;
+}
+
+void drive_unlock(void)
+{
+    xSemaphoreGive(s_files);
 }
 
 static void set_label(void)
@@ -58,6 +94,8 @@ static void set_label(void)
 
 esp_err_t drive_init(void)
 {
+    static StaticSemaphore_t files;
+    s_files = xSemaphoreCreateMutexStatic(&files);
     const esp_partition_t *partition =
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, "config");
     ESP_RETURN_ON_FALSE(partition, ESP_ERR_NOT_FOUND, TAG, "no config partition");
@@ -73,9 +111,9 @@ esp_err_t drive_init(void)
             .config = {.max_files = 2, .format_if_mount_failed = true},
         },
     };
-    atomic_store(&s_switching, true);
+    atomic_store(&s_switcher, xTaskGetCurrentTaskHandle());
     const esp_err_t err = tinyusb_msc_new_storage_spiflash(&storage, &s_storage);
-    atomic_store(&s_switching, false);
+    atomic_store(&s_switcher, NULL);
     ESP_RETURN_ON_ERROR(err, TAG, "storage");
     set_label();
     return ESP_OK;
@@ -95,9 +133,9 @@ bool drive_was_released(void)
 
 static esp_err_t switch_to(tinyusb_msc_mount_point_t owner)
 {
-    atomic_store(&s_switching, true);
+    atomic_store(&s_switcher, xTaskGetCurrentTaskHandle());
     const esp_err_t err = tinyusb_msc_set_storage_mount_point(s_storage, owner);
-    atomic_store(&s_switching, false);
+    atomic_store(&s_switcher, NULL);
     return err;
 }
 

@@ -70,7 +70,7 @@ void settings_set_clock(int64_t unix_s)
     s_clock_offset_s = unix_s - esp_timer_get_time() / 1000000;
 }
 
-static void write_log(const char *text)
+static bool write_log(const char *text)
 {
     struct stat info;
     if (stat(LOG_PATH, &info) == 0 && info.st_size > LOG_MAX) {
@@ -80,16 +80,20 @@ static void write_log(const char *text)
     FILE *file = fopen(LOG_PATH, "a");
     if (!file) {
         ESP_LOGW(TAG, "cannot write %s: %s", LOG_PATH, strerror(errno));
-        return;
+        return false;
     }
-    fputs(text, file);
-    fclose(file);
+    const bool written = fputs(text, file) >= 0;
+    return fclose(file) == 0 && written;
 }
 
 static void flush_log(void)
 {
-    if (s_held[0] && drive_is_ours()) {
-        write_log(s_held);
+    if (!s_held[0] || !drive_lock()) {
+        return;
+    }
+    const bool written = write_log(s_held);
+    drive_unlock();
+    if (written) {
         s_held[0] = '\0';
         settings_store_text("held_log", "");
     }
@@ -116,27 +120,10 @@ void settings_log(const char *format, ...)
     if (strlen(s_held) + strlen(line) < sizeof(s_held)) {
         strcat(s_held, line);
     }
-    if (drive_is_ours()) {
-        flush_log();
-    } else {
+    flush_log();
+    if (s_held[0]) {
         settings_store_text("held_log", s_held);  // a restart may come before the drive does
     }
-}
-
-// Writes beside the old file first, so losing power cannot leave half a config.json.
-static esp_err_t write_file(const config_t *config)
-{
-    const size_t length = config_write(config, s_text, sizeof(s_text));
-    FILE *file = length ? fopen(TEMP_PATH, "w") : NULL;
-    if (!file) {
-        return ESP_FAIL;
-    }
-    const bool written = fwrite(s_text, 1, length, file) == length;
-    if (fclose(file) != 0 || !written) {
-        return ESP_FAIL;
-    }
-    unlink(CONFIG_PATH);
-    return rename(TEMP_PATH, CONFIG_PATH) == 0 ? ESP_OK : ESP_FAIL;
 }
 
 static void write_backup(const config_t *config)
@@ -155,6 +142,34 @@ static void write_backup(const config_t *config)
     }
 }
 
+// Writes beside the old file first, and stores the backup before removing the old one, so
+// that losing power at any point leaves either the old settings or the new ones.
+static esp_err_t replace_file(const config_t *config)
+{
+    const size_t length = config_write(config, s_text, sizeof(s_text));
+    FILE *file = length ? fopen(TEMP_PATH, "w") : NULL;
+    if (!file) {
+        return ESP_FAIL;
+    }
+    const bool written = fwrite(s_text, 1, length, file) == length;
+    if (fclose(file) != 0 || !written) {
+        return ESP_FAIL;
+    }
+    write_backup(config);
+    unlink(CONFIG_PATH);
+    return rename(TEMP_PATH, CONFIG_PATH) == 0 ? ESP_OK : ESP_FAIL;
+}
+
+static esp_err_t write_file(const config_t *config)
+{
+    if (!drive_lock()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const esp_err_t err = replace_file(config);
+    drive_unlock();
+    return err;
+}
+
 static bool read_backup(config_t *config)
 {
     char ignored[CONFIG_ERR_MAX];
@@ -166,14 +181,20 @@ typedef enum { READ_OK, READ_MISSING, READ_REFUSED } read_result_t;
 
 static read_result_t read_file(config_t *config)
 {
+    if (!drive_lock()) {
+        snprintf(s_error, sizeof(s_error), "the PC has the USB drive");
+        return READ_REFUSED;
+    }
     FILE *file = fopen(CONFIG_PATH, "r");
     if (!file) {
+        drive_unlock();
         snprintf(s_error, sizeof(s_error), "config.json is missing");
         return READ_MISSING;
     }
     const size_t length = fread(s_text, 1, sizeof(s_text), file);
     const bool failed = ferror(file);
     fclose(file);
+    drive_unlock();
     if (failed || length > CONFIG_JSON_MAX) {
         snprintf(s_error, sizeof(s_error), failed ? "config.json cannot be read" : "config.json is larger than 4 KB");
         return READ_REFUSED;
