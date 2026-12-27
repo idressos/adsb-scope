@@ -27,10 +27,16 @@ extern const font_t font_title;  // 28 px bold
 #define UI_RGB(r, g, b) ((uint32_t)(r) << 16 | (uint32_t)(g) << 8 | (uint32_t)(b))
 
 esp_err_t ui_init(void);
+
+// The canvas is as large as the panel, either way round. Clears it.
+void ui_set_size(int width, int height);
+int ui_width(void);
+int ui_height(void);
+
 void ui_clear(void);
 void ui_clear_rect(int x, int y, int w, int h);
 void ui_pixel(int x, int y, uint32_t color);
-const uint16_t *ui_canvas(void);  // BOARD_LCD_W pixels to a row
+const uint16_t *ui_canvas(void);  // ui_width() pixels to a row
 int ui_glyph(const char **text);  // reads one character and returns its place in a font
 
 // Draws on black and returns the x after the last character. Stops at the right margin.

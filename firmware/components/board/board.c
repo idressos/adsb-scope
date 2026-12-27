@@ -81,7 +81,7 @@ static board_revision_t s_revision;
 
 static StaticSemaphore_t s_free_strips_storage;
 static SemaphoreHandle_t s_free_strips;
-static DMA_ATTR uint16_t s_strips[2][BOARD_LCD_W * BOARD_STRIP_ROWS];
+static DMA_ATTR uint16_t s_strips[2][BOARD_STRIP_PIXELS];
 static int s_next_strip;
 
 static bool IRAM_ATTR on_flush_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)

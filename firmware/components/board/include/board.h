@@ -39,9 +39,9 @@ bool board_boot_button(void);                 // true while pressed
 // Lying face up, z reads about -1000.
 #define BOARD_FACE_DOWN_SIGN 1
 
-#define BOARD_STRIP_ROWS 16
+#define BOARD_STRIP_PIXELS (BOARD_LCD_H * 16)
 
-// Drawing: get a strip, fill it with w x h pixels (h up to BOARD_STRIP_ROWS), push it. The
+// Drawing: get a strip, fill it with w x h pixels (up to BOARD_STRIP_PIXELS), push it. The
 // push returns while the panel is still reading, and the next strip is a different buffer,
 // so one can be filled while the other is sent. x, y, w and h must be even: both panel
 // controllers address pixels in pairs.

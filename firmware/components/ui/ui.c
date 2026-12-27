@@ -7,6 +7,7 @@
 #include "esp_heap_caps.h"
 
 static uint16_t *s_canvas;
+static int s_width = BOARD_LCD_W, s_height = BOARD_LCD_H;
 
 esp_err_t ui_init(void)
 {
@@ -14,21 +15,38 @@ esp_err_t ui_init(void)
     return s_canvas ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
+void ui_set_size(int width, int height)
+{
+    s_width = width;
+    s_height = height;
+    ui_clear();
+}
+
+int ui_width(void)
+{
+    return s_width;
+}
+
+int ui_height(void)
+{
+    return s_height;
+}
+
 void ui_clear(void)
 {
-    memset(s_canvas, 0, BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t));
+    memset(s_canvas, 0, s_width * s_height * sizeof(uint16_t));
 }
 
 void ui_clear_rect(int x, int y, int w, int h)
 {
     for (int row = y; row < y + h; row++) {
-        memset(s_canvas + row * BOARD_LCD_W + x, 0, w * sizeof(uint16_t));
+        memset(s_canvas + row * s_width + x, 0, w * sizeof(uint16_t));
     }
 }
 
 void ui_pixel(int x, int y, uint32_t color)
 {
-    s_canvas[y * BOARD_LCD_W + x] = BOARD_RGB565(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF);
+    s_canvas[y * s_width + x] = BOARD_RGB565(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF);
 }
 
 const uint16_t *ui_canvas(void)
@@ -77,10 +95,10 @@ int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text)
     for (int i = 0; i < 16; i++) {
         shade[i] = BOARD_RGB565((color >> 16 & 0xFF) * i / 15, (color >> 8 & 0xFF) * i / 15, (color & 0xFF) * i / 15);
     }
-    while (*text && x >= 0 && y >= 0 && x + font->width <= BOARD_LCD_W - UI_MARGIN && y + font->height <= BOARD_LCD_H) {
+    while (*text && x >= 0 && y >= 0 && x + font->width <= s_width - UI_MARGIN && y + font->height <= s_height) {
         const uint8_t *row = font->data + ui_glyph(&text) * font->height * font->stride;
         for (int gy = 0; gy < font->height; gy++, row += font->stride) {
-            uint16_t *out = s_canvas + (y + gy) * BOARD_LCD_W + x;
+            uint16_t *out = s_canvas + (y + gy) * s_width + x;
             for (int gx = 0; gx < font->width; gx++) {
                 out[gx] = shade[gx & 1 ? row[gx / 2] & 0x0F : row[gx / 2] >> 4];
             }
@@ -92,7 +110,7 @@ int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text)
 
 int ui_text_wrapped(int y, const font_t *font, uint32_t color, const char *text, int max_lines)
 {
-    const int columns = (BOARD_LCD_W - 2 * UI_MARGIN) / font->width;
+    const int columns = (s_width - 2 * UI_MARGIN) / font->width;
     char line[64];
     while (*text && max_lines-- > 0) {
         int length = strlen(text);
