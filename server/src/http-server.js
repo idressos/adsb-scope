@@ -15,9 +15,9 @@ function sendDetail(res, detail) {
   res.end(body);
 }
 
-export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE }) {
-  const server = createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://scope');
+export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE, firmware = null }) {
+  const server = createServer(async (req, res) => {
+    const { pathname, searchParams } = new URL(req.url, 'http://scope');
     const json = (status, body) => {
       const text = `${JSON.stringify(body, null, 2)}\n`;
       res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store' });
@@ -25,6 +25,13 @@ export function createHttpServer({ state, demand, health, airspace = () => NO_AI
     };
     if (req.method !== 'GET') return json(405, { error: 'GET only' });
     if (pathname === '/health') return json(200, health());
+    if (firmware && pathname === '/firmware.json') return sendDetail(res, await firmware.info());
+    if (firmware && pathname === '/firmware.bin') {
+      const piece = await firmware.piece(searchParams.get('id'), Number(searchParams.get('offset') ?? NaN));
+      if (!piece) return json(404, { error: 'no such firmware' });
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': piece.length });
+      return res.end(piece);
+    }
     if (pathname === '/airspace.json') return sendDetail(res, airspace());
     const flight = /^\/flight\/(~?)([0-9a-f]{6})$/i.exec(pathname);
     if (flight) {

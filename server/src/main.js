@@ -3,6 +3,7 @@ import { AircraftDb } from './aircraft-db.js';
 import { loadAirlines } from './airlines.js';
 import { airspaceAt } from './airspace.js';
 import { loadConfig, watchConfig } from './config.js';
+import { Firmware } from './firmware.js';
 import { createHttpServer } from './http-server.js';
 import { localSource, onlineSource, queryArea } from './http-source.js';
 import { createRecorder, replayFile, replaySynthetic, stressFeed } from './replay.js';
@@ -103,6 +104,7 @@ const timer = setInterval(() => {
 const server = createHttpServer({
   state,
   demand: () => manager?.demand(),
+  firmware: new Firmware(`${args.data}/firmware.bin`),
   airspace: () => airspaceAt(config.airspaces, config.home),
   health: () => ({
     ...state.status(),

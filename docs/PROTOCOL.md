@@ -137,6 +137,16 @@ board asks once a minute. Same form as `/flight`: one flat line, at most 1024 by
 Every value is `""` until the config is filled in, and the board then shows a dash. Neither side
 ever supplies a value of its own.
 
+## Firmware
+
+`/firmware.json` describes the published image as one flat line: `id` (the first 16 hex digits of
+its ELF hash, `""` if there is none), `version` and `size`. `/firmware.bin?id=ID&offset=N` returns
+the bytes from N, at most 1536 of them; 404 if the image is another one by now.
+
+The board asks once an hour. It installs an image whose id is not its own, provided that it is
+signed with the key of the running firmware, and goes back to the old one unless the new one draws
+the screen and reaches the server within five minutes. An image that failed twice is left alone.
+
 ## BLE GATT
 
 The board is the peripheral; the bridge is the central.
