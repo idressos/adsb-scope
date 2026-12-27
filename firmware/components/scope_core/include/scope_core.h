@@ -35,6 +35,7 @@ scope_result_t scope_accept(scope_core_t *core, const void *frame, size_t length
 typedef struct {
     int16_t cx, cy, radius;
     int16_t range_nm;
+    int16_t label_left, label_right;  // labels stay between these
 } scope_view_t;
 
 enum { SCOPE_LABEL_RIGHT, SCOPE_LABEL_LEFT, SCOPE_LABEL_ABOVE, SCOPE_LABEL_BELOW, SCOPE_LABEL_HIDDEN };
@@ -71,6 +72,12 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
 // Lays out the targets inside the circle, nearest last so that they are drawn on top.
 int scope_layout(const scope_core_t *core, const scope_view_t *view, int64_t now,
                  scope_item_t items[SCOPE_PROTO_MAX_TARGETS]);
+
+// The range after a sideways drag of `pixels`: right zooms in, left zooms out, by a factor of
+// two for every 80 pixels. `precise` carries the fraction from call to call; it is in 1/65536 NM.
+int scope_zoom(int32_t *precise, int pixels);
+#define SCOPE_RANGE_MIN 5
+#define SCOPE_RANGE_MAX 160
 
 // Everything the item draws lies inside this box.
 scope_box_t scope_item_box(const scope_item_t *item);

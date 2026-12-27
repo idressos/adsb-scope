@@ -1,4 +1,4 @@
-idf_component_register(SRCS "flat_json.c" "gesture.c" "scope_core.c" "scope_http.c"
+idf_component_register(SRCS "flat_json.c" "gesture.c" "orientation.c" "scope_core.c" "scope_http.c"
                        INCLUDE_DIRS "include"
                        REQUIRES scope_proto
                        PRIV_REQUIRES lwip)

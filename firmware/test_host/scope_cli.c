@@ -6,11 +6,12 @@
 
 #include "flat_json.h"
 #include "gesture.h"
+#include "orientation.h"
 #include "scope_core.h"
 #include "scope_http.h"
 
 static scope_core_t core;
-static scope_view_t view = {.cx = 184, .cy = 200, .radius = 168, .range_nm = 40};
+static scope_view_t view = {.cx = 184, .cy = 200, .radius = 168, .range_nm = 40, .label_left = 2, .label_right = 366};
 
 int main(void)
 {
@@ -87,6 +88,46 @@ int main(void)
                 }
             }
             printf("]\n");
+        } else if (strncmp(line, "zoom", 4) == 0) {  // zoom <start> <pixels> ...
+            int32_t precise = (int32_t)strtol(arg, &arg, 10) << 16;
+            const char *separator = "";
+            printf("[");
+            for (char *p = strtok(arg, " \n"); p; p = strtok(NULL, " \n")) {
+                printf("%s%d", separator, scope_zoom(&precise, atoi(p)));
+                separator = ",";
+            }
+            printf("]\n");
+        } else if (strncmp(line, "tilt", 4) == 0) {  // tilt <ms>,<x>,<y> ...
+            orientation_state_t state = {0};
+            const char *separator = "";
+            printf("[");
+            for (char *p = strtok(arg, " \n"); p; p = strtok(NULL, " \n")) {
+                long ms;
+                int x, y;
+                sscanf(p, "%ld,%d,%d", &ms, &x, &y);
+                if (orientation_feed(&state, ms * 1000LL, x, y)) {
+                    printf("%s[%ld,%d]", separator, ms, state.current);
+                    separator = ",";
+                }
+            }
+            printf("]\n");
+        } else if (strncmp(line, "turn", 4) == 0) {  // turn <orientation> <x> <y> <w> <h>: does every pixel land where a touch says it is?
+            const orientation_t o = (orientation_t)strtol(arg, &arg, 10);
+            int x = (int)strtol(arg, &arg, 10), y = (int)strtol(arg, &arg, 10), w = (int)strtol(arg, &arg, 10), h = (int)strtol(arg, &arg, 10);
+            static uint16_t screen[448 * 16], panel[448 * 16];
+            const int sx = x, sy = y, sw = w, sh = h;
+            for (int i = 0; i < w * h; i++) {
+                screen[i] = (uint16_t)i;
+            }
+            orientation_turn_pixels(o, screen, w, h, panel);
+            orientation_rect_to_panel(o, &x, &y, &w, &h);
+            bool right = x >= 0 && y >= 0 && x + w <= PANEL_W && y + h <= PANEL_H && w * h == sw * sh;
+            for (int i = 0; i < w * h && right; i++) {
+                int px = x + i % w, py = y + i / w;
+                orientation_to_screen(o, &px, &py);
+                right = panel[i] == (py - sy) * sw + (px - sx);
+            }
+            printf("[%d,%d,%d,%d,%d]\n", x, y, w, h, right);
         } else if (strncmp(line, "button", 6) == 0) {  // button <ms>,<level> ...
             button_state_t state = {0};
             const char *separator = "";

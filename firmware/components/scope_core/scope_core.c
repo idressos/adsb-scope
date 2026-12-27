@@ -236,7 +236,7 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
                 }
                 item.label_slot = slot;
                 const scope_box_t box = scope_label_box(&item);
-                bool clear = box.x1 >= view->cx - view->radius - 14 && box.x2 <= view->cx + view->radius + 14;
+                bool clear = box.x1 >= view->label_left && box.x2 <= view->label_right;
                 for (int k = 0; k < count && clear; k++) {
                     clear = !overlap(&box, &taken[k]);
                 }
@@ -261,6 +261,19 @@ int scope_layout(const scope_core_t *core, const scope_view_t *view, int64_t now
         count += lay_out(core, &core->tracks[i], view, now, &items[count]);
     }
     return count;
+}
+
+int scope_zoom(int32_t *precise, int pixels)
+{
+    // One pixel is a factor of 1 -+ 1/115, which makes two after 80 of them.
+    const int32_t low = SCOPE_RANGE_MIN << 16, high = SCOPE_RANGE_MAX << 16;
+    int32_t range = *precise;
+    for (int i = abs(pixels); i > 0; i--) {
+        range += pixels > 0 ? -range / 115 : range / 115;
+        range = range < low ? low : range > high ? high : range;
+    }
+    *precise = range;
+    return (range + 0x8000) >> 16;
 }
 
 uint32_t scope_pick(const scope_core_t *core, const scope_view_t *view, int64_t now, int x, int y, int reach)

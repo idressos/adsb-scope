@@ -20,7 +20,7 @@ const cli = join(dir, 'cli');
 execFileSync(process.env.CC ?? 'cc', [
   '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover', '-I', here('../components/scope_core/include'),
   '-I', here('../components/scope_proto/include'), here('scope_cli.c'), here('../components/scope_core/scope_core.c'),
-  ...['scope_http.c', 'gesture.c', 'flat_json.c'].map((f) => here(`../components/scope_core/${f}`)), '-o', cli,
+  ...['scope_http.c', 'gesture.c', 'flat_json.c', 'orientation.c'].map((f) => here(`../components/scope_core/${f}`)), '-o', cli,
 ], { stdio: 'inherit' });
 
 function board(t) {
@@ -247,7 +247,7 @@ test('picking and stepping through aircraft', async (t) => {
 
 test('gestures', async (t) => {
   const b = board(t);
-  const TAP = 1, LEFT = 2, RIGHT = 3, UP = 4, DOWN = 5;
+  const TAP = 1, SLIDE = 2, UP = 3, DOWN = 4;
   // A finger moving from one point to another, sampled every 20 ms, then lifted.
   const drag = (x1, y1, x2, y2, ms, { gapAt = -1 } = {}) => {
     const samples = [];
@@ -262,15 +262,49 @@ test('gestures', async (t) => {
   assert.deepEqual(await drag(100, 200, 103, 204, 80), [[TAP, 100, 200]]);
   assert.deepEqual(await drag(100, 200, 100, 200, 80, { gapAt: 40 }), [[TAP, 100, 200]], 'a missed sample does not make two taps');
   assert.deepEqual(await types(100, 200, 100, 200, 1500), [], 'resting a finger does nothing');
-  assert.deepEqual(await types(300, 200, 100, 220, 200), [LEFT], 'one long swipe is one step');
-  assert.deepEqual(await types(60, 200, 160, 190, 200), [RIGHT]);
+  for (const [from, to] of [[300, 100], [60, 260]]) {
+    const slides = await drag(from, 200, to, 215, 400);
+    assert.ok(slides.length > 10 && slides.every(([type]) => type === SLIDE));
+    const total = slides.reduce((sum, [, dx]) => sum + dx, 0);
+    assert.ok(Math.abs(total) > 160 && Math.abs(total) <= 200 && Math.sign(total) === Math.sign(to - from), `${total}`);
+  }
   assert.deepEqual(await types(180, 300, 185, 195, 300), [UP, UP, UP]);
   assert.deepEqual(await types(180, 100, 170, 165, 200), [DOWN, DOWN]);
-  assert.deepEqual(await types(180, 100, 200, 100, 200), [], 'a small slip is neither tap nor swipe');
+  assert.deepEqual(await types(180, 100, 198, 100, 200), [], 'a small slip is neither tap nor slide');
 });
 
 test('button presses', async (t) => {
   const b = board(t);
   const press = (ms, held) => b.ask(`button 0,0 ${Array.from({ length: 80 }, (_, i) => `${20 + i * 20},${Number(i * 20 >= ms && i * 20 < ms + held)}`).join(' ')}`);
   assert.deepEqual([await press(100, 200), await press(100, 1200), await press(100, 20), await press(100, 700)], [[1], [2], [], [1]]);
+});
+
+test('zooming follows the finger', async (t) => {
+  const b = board(t);
+  const zoom = (start, ...pixels) => b.ask(`zoom ${start} ${pixels.join(' ')}`);
+  assert.deepEqual(await zoom(40, -80, 80, 80), [80, 40, 20]);
+  const slow = await zoom(10, ...Array(80).fill(-1));
+  assert.deepEqual([slow.at(-1), Math.max(...slow.map((v, i) => v - (slow[i - 1] ?? 10)))], [20, 1], 'one at a time');
+  assert.deepEqual(await zoom(40, -9999, 9999), [160, 5]);
+});
+
+test('the picture follows the board, but not every wobble', async (t) => {
+  const b = board(t);
+  const hold = (from, ms, x, y) => Array.from({ length: ms / 200 }, (_, i) => `${from + i * 200},${x},${y}`).join(' ');
+  const [TOP, LEFT, BOTTOM, RIGHT] = [0, 1, 2, 3];
+  const turns = await b.ask(`tilt ${hold(0, 1000, 88, 660)} ${hold(1000, 1000, 1000, 50)} ${hold(2000, 1000, 40, -990)} ${hold(3000, 1000, -800, 100)} ${hold(4000, 1000, 0, 700)}`);
+  assert.deepEqual(turns.map(([, o]) => o), [LEFT, BOTTOM, RIGHT, TOP]);
+  assert.ok(turns.every(([ms], i) => ms - (i + 1) * 1000 === 400));
+  assert.deepEqual(await b.ask(`tilt ${hold(0, 1000, 1000, 0)} ${hold(1000, 2000, 30, -20)}`), [[400, LEFT]], 'flat on the table keeps the last one');
+  assert.deepEqual(await b.ask(`tilt ${hold(0, 200, 1000, 0)} ${hold(200, 1000, 0, 900)} ${hold(1200, 2000, 700, 700)}`), [], 'a knock or a diagonal changes nothing');
+});
+
+test('turned pixels land where touches say they are', async (t) => {
+  const b = board(t);
+  for (const o of [0, 1, 2, 3]) {
+    const [w, h] = o % 2 ? [448, 368] : [368, 448];
+    for (const rect of [[0, 0, 16, 16], [w - 16, h - 16, 16, 16], [0, h - 16, w, 16], [32, 48, 96, 16]]) {
+      assert.equal((await b.ask(`turn ${o} ${rect.join(' ')}`))[4], 1, `${o}: ${rect}`);
+    }
+  }
 });
