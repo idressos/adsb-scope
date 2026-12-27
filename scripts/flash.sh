@@ -7,6 +7,17 @@ find_port "${1:-}"
 load_idf
 cd "$FIRMWARE_DIR"
 idf.py build
+# Running firmware uses the USB port for its drive and console, so ask it to hand over.
+# A plain serial adapter (ttyUSB) resets the board by itself.
+case "$PORT" in
+    /dev/ttyUSB*) ;;
+    *)
+        if ROM_PORT="$(python "$REPO_ROOT/scripts/configure.py" --port "$PORT" bootloader)"; then
+            PORT="$ROM_PORT"
+        else
+            warn "the firmware did not respond, trying to flash anyway"
+        fi ;;
+esac
 if ! idf.py -p "$PORT" flash; then
     cat >&2 <<'MSG'
 
