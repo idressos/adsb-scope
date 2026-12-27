@@ -1,0 +1,224 @@
+#include "wifi_link.h"
+
+#include <stdatomic.h>
+#include <string.h>
+
+#include "esp_check.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_task_wdt.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "link.h"
+#include "scope_http.h"
+
+static const char *TAG = "wifi";
+
+#define BACKOFF_MIN_MS 1000
+#define BACKOFF_MAX_MS 30000
+
+typedef struct {
+    char    ssid[33], password[65], hostname[33], host[254];
+    int32_t port, poll_ms;
+} wanted_t;
+
+static wanted_t s_wanted;
+static SemaphoreHandle_t s_wanted_lock;
+static atomic_bool s_wanted_changed;
+static TaskHandle_t s_task;
+
+static atomic_bool s_online;
+static atomic_bool s_joining;
+static atomic_int s_reason;
+static scope_http_t s_http;
+
+static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *event = data;
+        atomic_store(&s_reason, event->reason);
+        atomic_store(&s_online, false);
+        atomic_store(&s_joining, false);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        atomic_store(&s_online, true);
+        atomic_store(&s_joining, false);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+        atomic_store(&s_online, false);
+    }
+}
+
+static const char *explain(int reason)
+{
+    switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+        return "Wi-Fi network not found";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        return "Wi-Fi password refused";
+    default:
+        return "Wi-Fi connection lost";
+    }
+}
+
+static esp_err_t start_wifi(esp_netif_t **netif)
+{
+    ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
+    ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), TAG, "events");
+    *netif = esp_netif_create_default_wifi_sta();
+    const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_RETURN_ON_ERROR(esp_wifi_init(&init), TAG, "init");
+    ESP_RETURN_ON_ERROR(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "events");
+    ESP_RETURN_ON_ERROR(esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "events");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "storage");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "mode");
+    return ESP_OK;
+}
+
+static void apply(const wanted_t *wanted, esp_netif_t *netif)
+{
+    wifi_config_t config = {.sta = {
+        .scan_method = WIFI_ALL_CHANNEL_SCAN,  // several access points may share the name: take the strongest
+        .sort_method = WIFI_CONNECT_AP_BY_SIGNAL,
+        .pmf_cfg.capable = true,
+    }};
+    // These fields are fixed-size and need no terminator when full.
+    memcpy(config.sta.ssid, wanted->ssid, strnlen(wanted->ssid, sizeof(config.sta.ssid)));
+    memcpy(config.sta.password, wanted->password, strnlen(wanted->password, sizeof(config.sta.password)));
+    esp_wifi_stop();
+    atomic_store(&s_online, false);
+    atomic_store(&s_joining, false);
+    esp_netif_set_hostname(netif, wanted->hostname);
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_config(WIFI_IF_STA, &config));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_start());
+}
+
+// Sleeps in short steps, keeping the watchdog fed and waking early for new settings.
+static void pause_ms(int64_t ms)
+{
+    const int64_t until = esp_timer_get_time() + ms * 1000;
+    while (!atomic_load(&s_wanted_changed)) {
+        esp_task_wdt_reset();
+        const int64_t left = (until - esp_timer_get_time()) / 1000;
+        if (left <= 0) {
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(left < 500 ? left : 500) + (left < 1));
+    }
+}
+
+static void wifi_task(void *arg)
+{
+    static wanted_t now;
+    esp_netif_t *netif = NULL;
+    int backoff = BACKOFF_MIN_MS;
+    esp_task_wdt_add(NULL);
+    scope_http_init(&s_http);
+    const esp_err_t started = start_wifi(&netif);
+    if (started != ESP_OK) {
+        link_set_state(LINK_JOIN_FAILED, "Wi-Fi hardware fault");
+        ESP_LOGE(TAG, "start: %s", esp_err_to_name(started));
+        for (;;) {
+            atomic_store(&s_wanted_changed, false);
+            pause_ms(1000);
+        }
+    }
+
+    for (;;) {
+        if (atomic_exchange(&s_wanted_changed, false)) {
+            xSemaphoreTake(s_wanted_lock, portMAX_DELAY);
+            const bool rejoin = strcmp(now.ssid, s_wanted.ssid) || strcmp(now.password, s_wanted.password)
+                || strcmp(now.hostname, s_wanted.hostname);
+            now = s_wanted;
+            xSemaphoreGive(s_wanted_lock);
+            scope_http_close(&s_http);
+            backoff = BACKOFF_MIN_MS;
+            if (rejoin && now.ssid[0]) {
+                apply(&now, netif);
+            }
+        }
+        if (!now.ssid[0] || !now.host[0]) {
+            link_set_state(LINK_NOT_SET_UP, "");
+            pause_ms(1000);
+            continue;
+        }
+
+        if (!atomic_load(&s_online)) {
+            scope_http_close(&s_http);
+            if (atomic_load(&s_joining)) {
+                pause_ms(100);
+                continue;
+            }
+            const int reason = atomic_exchange(&s_reason, 0);
+            if (reason) {
+                ESP_LOGW(TAG, "%s (reason %d), retry in %d ms", explain(reason), reason, backoff);
+                link_set_state(LINK_JOIN_FAILED, explain(reason));
+                pause_ms(backoff);
+                backoff = backoff * 2 < BACKOFF_MAX_MS ? backoff * 2 : BACKOFF_MAX_MS;
+                if (atomic_load(&s_wanted_changed)) {
+                    continue;
+                }
+            } else {
+                link_set_state(LINK_JOINING, "Joining Wi-Fi");
+            }
+            atomic_store(&s_joining, true);
+            if (esp_wifi_connect() != ESP_OK) {
+                atomic_store(&s_joining, false);
+                atomic_store(&s_reason, WIFI_REASON_UNSPECIFIED);
+            }
+            continue;
+        }
+
+        const int64_t begun = esp_timer_get_time();
+        esp_task_wdt_reset();
+        const scope_http_result_t result = scope_http_fetch(&s_http, now.host, (uint16_t)now.port);
+        const int64_t done = esp_timer_get_time();
+        link_note_poll(result != SCOPE_HTTP_FAILED, done);
+        if (result == SCOPE_HTTP_FAILED) {
+            ESP_LOGW(TAG, "%s: %s, retry in %d ms", now.host, s_http.error, backoff);
+            link_set_state(LINK_NO_SERVER, s_http.error);
+            pause_ms(backoff);
+            backoff = backoff * 2 < BACKOFF_MAX_MS ? backoff * 2 : BACKOFF_MAX_MS;
+            continue;
+        }
+        backoff = BACKOFF_MIN_MS;
+        link_set_state(LINK_UP, "");
+        if (result == SCOPE_HTTP_FRAME) {
+            link_frame_t *frame = link_back_buffer();
+            memcpy(frame->bytes, s_http.body, s_http.body_length);
+            frame->length = s_http.body_length;
+            frame->received_us = done;
+            frame->new_link = s_http.new_link;
+            link_publish();
+        }
+        pause_ms(now.poll_ms - (done - begun) / 1000);
+    }
+}
+
+void wifi_link_configure(const config_t *config)
+{
+    if (!s_task) {
+        static StaticSemaphore_t lock;
+        s_wanted_lock = xSemaphoreCreateMutexStatic(&lock);
+    }
+    xSemaphoreTake(s_wanted_lock, portMAX_DELAY);
+    strcpy(s_wanted.ssid, config->wifi_ssid);
+    strcpy(s_wanted.password, config->wifi_password);
+    strcpy(s_wanted.hostname, config->wifi_hostname);
+    strcpy(s_wanted.host, config->server_host);
+    s_wanted.port = config->server_port;
+    s_wanted.poll_ms = config->server_poll_ms;
+    xSemaphoreGive(s_wanted_lock);
+    atomic_store(&s_wanted_changed, true);
+    if (!s_task) {
+        static StackType_t stack[5120];
+        static StaticTask_t storage;
+        s_task = xTaskCreateStaticPinnedToCore(wifi_task, "link", sizeof(stack), NULL, 5, stack, &storage, 0);
+    }
+}
