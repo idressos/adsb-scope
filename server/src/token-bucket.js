@@ -5,9 +5,12 @@ export class TokenBucket {
   #now;
   #nextAt = -Infinity;
 
-  constructor(intervalMs, now = () => performance.now()) {
+  // `startEmpty`: wait one interval before the first token, for when an earlier process may
+  // have used the last one a moment ago.
+  constructor(intervalMs, now = () => performance.now(), { startEmpty = false } = {}) {
     this.#intervalMs = intervalMs;
     this.#now = now;
+    if (startEmpty) this.#nextAt = now() + intervalMs;
   }
 
   tryTake() {
