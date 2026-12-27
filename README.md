@@ -99,6 +99,25 @@ The board restarts itself after a crash, a freeze, or if memory runs out, and wr
 source lines. Once a minute the board reports its health to the server, which keeps it in
 `server/data/board.csv`; `make soak-report` sums it up.
 
+## Use your own receiver
+
+With an RTL-SDR stick plugged into the computer that runs the server (Ubuntu or Debian):
+
+    scripts/setup-receiver.sh
+
+It installs `readsb`, starts it, listens for half a minute and says what it heard. Then switch it on
+in `server/config/config.yaml`:
+
+    local:
+      enabled: true
+      url: "file:///run/readsb/aircraft.json"
+
+The server prefers it from then on and goes over to the online source by itself whenever it stops.
+To use the stick for something else, such as listening to the radio with SDR++ or GQRX:
+
+    scripts/setup-receiver.sh pause
+    scripts/setup-receiver.sh resume
+
 ## Connect the two
 
 The board must reach the server over the local network, on 2.4 GHz Wi-Fi. Set `listen.host` in
