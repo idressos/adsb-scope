@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "input.h"
 #include "link.h"
 #include "render.h"
 #include "settings.h"
@@ -157,7 +158,31 @@ static void show_stats(void)
     reply("out_of_order: %lu", (unsigned long)r.out_of_order);
     reply("malformed: %lu", (unsigned long)r.malformed);
     reply("gaps: %lu", (unsigned long)r.gaps);
+    const input_status_t input = input_status();
+    reply("touch_errors: %lu", (unsigned long)input.touch_errors);
+    reply("last_touch: %d %d", input.last_x, input.last_y);
+    reply("acceleration_mg: %d %d %d", input.mg[0], input.mg[1], input.mg[2]);
     reply("render_stack_spare: %lu", (unsigned long)r.stack_spare);
+}
+
+static bool inject(const char *text)
+{
+    static const struct { const char *name; input_type_t type; } names[] = {
+        {"left", INPUT_SWIPE_LEFT}, {"right", INPUT_SWIPE_RIGHT}, {"up", INPUT_STEP_UP}, {"down", INPUT_STEP_DOWN},
+        {"button", INPUT_BUTTON}, {"long", INPUT_BUTTON_LONG}, {"facedown", INPUT_FACE_DOWN}, {"faceup", INPUT_FACE_UP},
+    };
+    int x, y;
+    if (sscanf(text, "tap %d %d", &x, &y) == 2) {
+        input_inject((input_event_t) {INPUT_TAP, (int16_t)x, (int16_t)y});
+        return true;
+    }
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (strcmp(text, names[i].name) == 0) {
+            input_inject((input_event_t) {.type = names[i].type});
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool set_range(const char *text)
@@ -225,6 +250,11 @@ static void run(char *line)
             reply("ERROR: range must be 5, 10, 20, 40, 80 or 160");
             return;
         }
+    } else if (strcmp(line, "input") == 0 && argument) {
+        if (!inject(argument)) {
+            reply("ERROR: input is one of: tap <x> <y>, left, right, up, down, button, long, facedown, faceup");
+            return;
+        }
     } else if (strcmp(line, "overlay") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         render_set_overlay(argument[1] == 'n');
     } else if (strcmp(line, "screenshot") == 0) {
@@ -253,6 +283,8 @@ static void run(char *line)
         reply("drive               show the USB drive again after ejecting it");
         reply("stats               drawing times and link counters");
         reply("range <nm>          zoom until the next restart");
+        reply("input <what>        act as if touched: tap <x> <y>, left, right, up, down,");
+        reply("                    button, long, facedown, faceup");
         reply("overlay on, overlay off, screenshot");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {
