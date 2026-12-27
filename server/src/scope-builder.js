@@ -1,6 +1,7 @@
 // Turns a feed into the list of targets for one frame.
 import { airlineCode } from './airlines.js';
 import { KT_MS, NM_M, advance, distanceBearing, project, projectVelocity } from './geo.js';
+import { Behaviour } from './behaviour.js';
 import { MAX_TARGETS, NON_ICAO } from './protocol.js';
 
 const MAX_POSITION_AGE_S = 60;
@@ -62,13 +63,14 @@ export class ScopeBuilder {
       let track = this.#tracks.get(a.icao);
       if (!track) {
         const real = (a.icao & NON_ICAO) === 0;
-        track = { firstSighting: real && (this.#seen?.add(a.icao) ?? false), squawk: null, squawkSince: now, squawkUpdates: 0 };
+        track = { firstSighting: real && (this.#seen?.add(a.icao) ?? false), squawk: null, squawkSince: now, squawkUpdates: 0, behaviour: new Behaviour() };
         this.#tracks.set(a.icao, track);
       }
       track.lastSeen = now;
       if (a.squawk !== track.squawk) Object.assign(track, { squawk: a.squawk, squawkSince: now, squawkUpdates: 0 });
       track.squawkUpdates += 1;
       track.squawkHeldMs = now - track.squawkSince;
+      track.behaviour.update(a, now);
     }
     for (const [icao, track] of this.#tracks) if (now - track.lastSeen > FORGET_AFTER_MS) this.#tracks.delete(icao);
   }
@@ -126,6 +128,8 @@ export class ScopeBuilder {
           && track.squawkUpdates >= 2 && track.squawkHeldMs >= EMERGENCY_HOLD_MS,
         military: a.military ?? known?.military ?? false,
         firstSighting: track?.firstSighting ?? false,
+        rapidDescent: track?.behaviour.rapidDescent ?? false,
+        orbiting: track?.behaviour.orbiting ?? false,
       },
     };
   }

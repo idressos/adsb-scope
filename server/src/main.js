@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { AircraftDb } from './aircraft-db.js';
 import { loadAirlines } from './airlines.js';
+import { airspaceAt } from './airspace.js';
 import { loadConfig, watchConfig } from './config.js';
 import { createHttpServer } from './http-server.js';
 import { localSource, onlineSource, queryArea } from './http-source.js';
@@ -102,6 +103,7 @@ const timer = setInterval(() => {
 const server = createHttpServer({
   state,
   demand: () => manager?.demand(),
+  airspace: () => airspaceAt(config.airspaces, config.home),
   health: () => ({
     ...state.status(),
     ...(manager ? manager.status() : { active: `replay:${args.replay}` }),
