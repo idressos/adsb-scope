@@ -5,6 +5,7 @@
 
 #include "board.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -31,6 +32,9 @@ static input_status_t s_status;  // for people to look at; torn reads do no harm
 
 void input_inject(input_event_t event)
 {
+    if (!s_queue) {
+        return;  // no display, so no input either
+    }
     xQueueSend(s_queue, &event, 0);
 }
 
@@ -142,8 +146,10 @@ static void input_task(void *arg)
     static button_state_t button;
     TickType_t wake = xTaskGetTickCount();
     health_watch_task(false);
+    esp_task_wdt_add(NULL);
     for (int n = 0;; n++) {
         const int64_t now = esp_timer_get_time();
+        esp_task_wdt_reset();
         check_touch(now);
         const button_event_t event = button_feed(&button, now, board_boot_button());
         if (event != BUTTON_NONE) {

@@ -1059,7 +1059,8 @@ static void publish_stats(uint32_t busy_permille, uint32_t late)
     s_stats.malformed = s_core.malformed;
     s_stats.gaps = s_core.gaps;
     s_stats.stack_spare = uxTaskGetStackHighWaterMark(NULL);
-    s_stats.server_time_s = s_core.have_frame ? s_core.header.server_time_s : 0;
+    s_stats.server_time_s = s_core.have_frame
+        ? s_core.header.server_time_s + (uint32_t)((esp_timer_get_time() - s_core.accepted_us) / 1000000) : 0;
     xSemaphoreGive(s_lock);
 }
 
@@ -1261,6 +1262,9 @@ void render_set_overlay(bool on)
 
 render_stats_t render_stats(void)
 {
+    if (!s_lock) {
+        return (render_stats_t) {0};  // no display
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     const render_stats_t copy = s_stats;
     xSemaphoreGive(s_lock);

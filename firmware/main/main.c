@@ -10,6 +10,8 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -25,6 +27,7 @@
 static const char *TAG = "main";
 
 #define REPORT_PERIOD_US (60 * 1000000LL)
+#define NO_DISPLAY_RETRY_US (600 * 1000000LL)  // slow enough never to be a restart loop
 
 static render_settings_t snapshot(void)
 {
@@ -47,7 +50,10 @@ void app_main(void)
     settings_init();
     health_report_last_run();
     update_check_last();
-    esp_err_t display = board_init();
+    esp_err_t display = board_init((board_revision_t)settings_load_number("revision"));
+    if (display == ESP_OK) {
+        settings_store_number("revision", board_revision());
+    }
     link_init();
     render_settings_t shown = snapshot();
     if (display == ESP_OK) {
@@ -74,7 +80,9 @@ void app_main(void)
     health_watch_task(true);  // files and settings do allocate, but only when they are used
 
     int64_t next_report = 0;
+    esp_task_wdt_add(NULL);
     for (;;) {
+        esp_task_wdt_reset();
         console_poll(100);
         if (drive_was_released()) {
             if (!settings_reload()) {
@@ -99,6 +107,10 @@ void app_main(void)
         }
         update_check_probation(display == ESP_OK && render_stats().drawn > 0, link_status().alive_us > 0);
         const int64_t now = esp_timer_get_time();
+        if (display != ESP_OK && now > NO_DISPLAY_RETRY_US) {
+            settings_store_text("restart_why", "no display, trying again");
+            esp_restart();
+        }
         if (now >= next_report) {
             const uint32_t clock = render_stats().server_time_s;
             if (clock) {

@@ -21,8 +21,9 @@ typedef enum {
 } board_revision_t;
 
 // Resets the panel and touch, detects the revision, and starts the panel at zero
-// brightness. Call once.
-esp_err_t board_init(void);
+// brightness. Call once. Tries for a few seconds if a chip does not answer. `last_known` is
+// used if everything but the touch chip works; it may be BOARD_REV_UNKNOWN.
+esp_err_t board_init(board_revision_t last_known);
 
 board_revision_t board_revision(void);
 i2c_master_bus_handle_t board_i2c(void);

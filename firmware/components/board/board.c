@@ -91,7 +91,7 @@ static bool IRAM_ATTR on_flush_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_
     return woken == pdTRUE;
 }
 
-static esp_err_t init_expander(void)
+static esp_err_t init_bus(void)
 {
     const i2c_master_bus_config_t bus = {
         .i2c_port = I2C_NUM_0,
@@ -100,9 +100,15 @@ static esp_err_t init_expander(void)
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
     };
-    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus, &s_i2c), TAG, "i2c bus");
-    ESP_RETURN_ON_ERROR(esp_io_expander_new_i2c_tca9554(s_i2c, ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000, &s_expander),
-                        TAG, "io expander");
+    return i2c_new_master_bus(&bus, &s_i2c);
+}
+
+static esp_err_t init_expander(void)
+{
+    if (!s_expander) {
+        ESP_RETURN_ON_ERROR(esp_io_expander_new_i2c_tca9554(s_i2c, ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000, &s_expander),
+                            TAG, "io expander");
+    }
     ESP_RETURN_ON_ERROR(esp_io_expander_set_dir(s_expander, EXIO_PWR_BTN, IO_EXPANDER_INPUT), TAG, "power button");
     ESP_RETURN_ON_ERROR(esp_io_expander_set_dir(s_expander, EXIO_SD_CS, IO_EXPANDER_OUTPUT), TAG, "sd select dir");
     ESP_RETURN_ON_ERROR(esp_io_expander_set_level(s_expander, EXIO_SD_CS, 1), TAG, "sd select");
@@ -117,8 +123,6 @@ static esp_err_t init_expander(void)
 }
 
 // The panel cannot be identified over QSPI, but each revision has its own touch chip.
-// TODO(phase 8): remember the last revision in NVS so a dead touch chip does not also
-// take the display down.
 static esp_err_t detect_revision(void)
 {
     if (i2c_master_probe(s_i2c, TOUCH_ADDR_V2, 100) == ESP_OK) {
@@ -265,10 +269,37 @@ bool board_boot_button(void)
     return gpio_get_level(PIN_BOOT) == 0;
 }
 
-esp_err_t board_init(void)
+// A chip can be left in the middle of a transfer when the processor is reset, and then holds
+// the bus until it is clocked free. That, or a slow start, must not cost the display.
+static esp_err_t find_chips(board_revision_t last_known)
 {
-    ESP_RETURN_ON_ERROR(init_expander(), TAG, "expander");
-    ESP_RETURN_ON_ERROR(detect_revision(), TAG, "revision");
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (attempt > 0) {
+            ESP_LOGW(TAG, "chips not answering, attempt %d", attempt + 1);
+            i2c_master_bus_reset(s_i2c);
+            vTaskDelay(pdMS_TO_TICKS(300));
+        }
+        err = init_expander();
+        if (err == ESP_OK) {
+            err = detect_revision();
+        }
+        if (err == ESP_OK) {
+            return ESP_OK;
+        }
+    }
+    if (s_expander && last_known != BOARD_REV_UNKNOWN) {
+        ESP_LOGW(TAG, "going by the revision found earlier; touch will not work");
+        s_revision = last_known;
+        return ESP_OK;
+    }
+    return err;
+}
+
+esp_err_t board_init(board_revision_t last_known)
+{
+    ESP_RETURN_ON_ERROR(init_bus(), TAG, "i2c bus");
+    ESP_RETURN_ON_ERROR(find_chips(last_known), TAG, "chips");
     ESP_RETURN_ON_ERROR(init_inputs(), TAG, "inputs");
     return init_panel();
 }

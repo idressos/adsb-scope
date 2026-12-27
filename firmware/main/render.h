@@ -24,7 +24,7 @@ typedef struct {
     uint32_t targets, total;
     uint32_t accepted, duplicates, out_of_order, malformed, gaps;
     uint32_t stack_spare;
-    uint32_t server_time_s;           // from the last frame; 0 if there was none
+    uint32_t server_time_s;           // now, going by the last frame; 0 if there was none
 } render_stats_t;
 
 esp_err_t render_start(const render_settings_t *settings);
