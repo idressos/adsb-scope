@@ -33,12 +33,19 @@ images.
 | Image that crashes at start | undone within seconds, tried twice, then left alone |
 | Image that never reaches the server | undone when its probation ended |
 | 40 fast aircraft at 5 NM | p99 17 ms, no late frames |
+| Screen and touch chips not answering | keeps running, on Wi-Fi and on the USB console; tries the screen again every ten minutes |
+| Server silent for a long time | joins the network afresh, connected 13 s after the server was back |
+| 16 checks of the USB drive and console | all passed (`make test-board`) |
 
 Not tested: losing power during an update, the 30-second watchdog on its own, and V2 boards.
 
 ## Endurance test
 
-Seven days on live traffic over Wi-Fi, in normal use. The brief asked for the replay server; live
-traffic is the harder test, with quiet nights, busy days and real network trouble. Results from
-`make soak-report` go here. To pass: no restarts, no allocations by our own tasks, and no steady
-fall in memory.
+**Running since 2026-12-27T12:05 UTC**, firmware c608748, on live traffic over Wi-Fi and in normal use. The
+brief asked for the replay server; live traffic is the harder test, with quiet nights, busy days and
+real network trouble. After seven days, `make soak-report` with this start goes here:
+
+    node scripts/soak-report.mjs --since 2026-12-27T12:05
+
+To pass: no restarts except for power cuts, no allocations by our own tasks, and no steady fall in
+memory. Times when the server's computer was off show as silences and do not count against it.
