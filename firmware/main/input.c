@@ -57,6 +57,11 @@ static void check_touch(int64_t now)
     static gesture_state_t state;
     static int errors;
     static int64_t retry_at;
+    static orientation_t turned_to;
+    if (turned_to != s_orientation) {
+        turned_to = s_orientation;
+        state = (gesture_state_t) {0};  // the axes changed under the finger: start over
+    }
     bool touching = false;
     int x = 0, y = 0;
     if (now >= retry_at) {
