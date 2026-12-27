@@ -1,5 +1,5 @@
 # PORT is optional: make flash PORT=/dev/ttyACM0
-.PHONY: setup build flash monitor server demo aircraft-db test test-board lint clean
+.PHONY: setup build flash publish crash monitor server install-server demo aircraft-db test test-board lint clean
 
 setup:
 	scripts/setup.sh
@@ -10,12 +10,22 @@ build:
 flash:
 	scripts/flash.sh $(PORT)
 
+# Offer this build to boards over the network; they install it within the hour
+publish:
+	scripts/publish.sh
+
+crash:
+	scripts/crash.sh $(PORT)
+
 monitor:
 	scripts/monitor.sh $(PORT)
 
 # Needs server/config/config.yaml
 server: server/node_modules
 	cd server && node src/main.js
+
+install-server: server/node_modules
+	scripts/install-server.sh
 
 # Made-up traffic: no config, receiver or internet needed
 demo: server/node_modules
