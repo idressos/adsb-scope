@@ -10,6 +10,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "gesture.h"
+#include "health.h"
 #include "orientation.h"
 
 static const char *TAG = "input";
@@ -140,6 +141,7 @@ static void input_task(void *arg)
 {
     static button_state_t button;
     TickType_t wake = xTaskGetTickCount();
+    health_forbid_allocation();
     for (int n = 0;; n++) {
         const int64_t now = esp_timer_get_time();
         check_touch(now);

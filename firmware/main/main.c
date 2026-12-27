@@ -10,12 +10,12 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "settings.h"
 #include "sound.h"
+#include "health.h"
 #include "input.h"
 #include "link.h"
 #include "render.h"
@@ -44,10 +44,7 @@ void app_main(void)
 
     // A failure anywhere here leaves the rest running. Rebooting would only repeat it.
     settings_init();
-    const esp_reset_reason_t reason = esp_reset_reason();
-    if (reason != ESP_RST_POWERON && reason != ESP_RST_SW && reason != ESP_RST_USB) {
-        settings_log("restarted after an abnormal reset, reason %d", (int)reason);
-    }
+    health_report_last_run();
     esp_err_t display = board_init();
     link_init();
     render_settings_t shown = snapshot();
@@ -73,6 +70,8 @@ void app_main(void)
         wifi_link_configure(settings_current());
     }
 
+    health_start(display == ESP_OK);
+
     int64_t next_report = 0;
     for (;;) {
         console_poll(100);
@@ -94,8 +93,16 @@ void app_main(void)
                 render_set_settings(&shown);
             }
         }
+        char message[96];
+        while (health_take_message(message, sizeof(message))) {
+            settings_log("%s", message);
+        }
         const int64_t now = esp_timer_get_time();
         if (now >= next_report) {
+            const uint32_t clock = render_stats().server_time_s;
+            if (clock) {
+                settings_set_clock(clock);
+            }
             next_report = now + REPORT_PERIOD_US;
             ESP_LOGI(TAG, "up %" PRId64 " s, internal free %u largest %u, psram free %u, stack spare %u", now / 1000000,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
