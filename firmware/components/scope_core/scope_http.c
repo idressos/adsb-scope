@@ -74,7 +74,8 @@ static bool open_connection(scope_http_t *http, const char *host, uint16_t port)
         socklen_t size = sizeof(result);
         getsockopt(http->socket, SOL_SOCKET, SO_ERROR, &result, &size);
         if (result != 0) {
-            return failed(http, result == ECONNREFUSED ? "server not running" : "server unreachable");
+            // lwIP reports a refused connection as a reset.
+            return failed(http, result == ECONNREFUSED || result == ECONNRESET ? "server not running" : "server unreachable");
         }
     }
     fcntl(http->socket, F_SETFL, fcntl(http->socket, F_GETFL, 0) & ~O_NONBLOCK);
