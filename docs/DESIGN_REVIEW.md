@@ -119,7 +119,7 @@ own tick is 32-bit at 1 kHz. *Change:* soak builds start the tick a few minutes 
 **B11. Clock (shown from server time; setting the RTC comes later).** The PCF85063 drifts and the brief has no timezone. *Change:* correct it from
 the server time in each frame, and show UTC unless you set a timezone.
 
-**B12. Swap Phases 6 and 7.** Alerts and airspace change what goes over the link, so BLE is
+**B12. (Done.) Swap Phases 6 and 7.** Alerts and airspace change what goes over the link, so BLE is
 better built after them.
 
 **B13. Access control (done).** The shaper has no authentication, and offsets from home next to public
@@ -145,3 +145,7 @@ status bar and the details of the selected aircraft together, which is not enoug
 **B20. The picture turns with the board.** Also asked for on 2026-12-27. The panel cannot swap its
 axes, so each strip is turned in memory before it is sent; this costs no measurable time.
 On its side the board has a layout of its own. **Done.**
+
+**B21. The altitude band of an airspace entry is not used yet.** The brief makes it optional but
+does not say what to compare it with: home has no altitude. For now only position and priority
+decide. Left open.

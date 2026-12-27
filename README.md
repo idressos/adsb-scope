@@ -3,8 +3,8 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: Phase 5. The board shows live aircraft over Wi-Fi, with touch and aircraft details.
-Alerts, airspace frequencies and Bluetooth mode are still to come.
+Status: alerts done. The board shows live aircraft over Wi-Fi, with touch, details and alerts.
+Bluetooth mode, updates over the network and the week-long endurance test are still to come.
 
 ## Using it
 
@@ -23,6 +23,33 @@ Colour is altitude, from orange (low) to purple (high). The thin line shows wher
 be in a minute. The bottom lines read: flight, registration, type; airline, route, squawk;
 altitude, climb or descent in feet a minute, ground speed, distance and bearing. After
 `idle_dim_s` without a touch or movement the screen dims; the next touch only wakes it.
+
+## Alerts
+
+| Alert | Looks like | On by default |
+|---|---|---|
+| Squawk 7500, 7600, 7700 | red pulsing frame, flashing ring, alarm | yes |
+| On your watchlist | amber frame, chime | yes, but the list starts empty |
+| Rapid descent: 5,000 ft/min or more for 5 s | amber frame, chime | no |
+| Circling: two full turns within 20 minutes | amber frame, chime | no |
+
+Tap the screen or press BOOT to dismiss one. It is not raised again for the same aircraft until it
+has been over for ten minutes. An emergency stays on screen until dismissed, and its alarm repeats
+every ten seconds, six times at most. There are no alerts while the data is more than 15 seconds
+old. An emergency code must be received twice over at least 4 seconds before it counts.
+
+    scripts/configure.py set alerts.volume=60     # 0 to 100, 0 is silent
+    scripts/configure.py beep alarm               # hear it
+    scripts/configure.py set alerts.orbiting=true
+
+Watchlists are in the server's `config.yaml`: registrations, types, airlines or address ranges.
+
+## Airspace
+
+The names and frequencies shown at the top come only from `airspaces` in the server's
+`config.yaml`, which is empty until you fill it in from your own reference material. Until then the
+board shows a dash. The first two frequencies of an entry are shown; labels of up to three letters
+fit beside the first.
 
 ## Run the server
 
