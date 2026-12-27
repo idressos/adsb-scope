@@ -1,0 +1,21 @@
+// The USB drive: a FAT partition that belongs either to the firmware or to the PC, never
+// to both. Files under DRIVE_PATH exist only while drive_is_ours().
+#pragma once
+
+#include <stdbool.h>
+
+#include "esp_err.h"
+
+#define DRIVE_PATH "/usb"
+
+// Mounts the partition for the firmware, formatting it if it holds no file system.
+esp_err_t drive_init(void);
+bool drive_is_ours(void);
+
+// True once each time the PC has ejected the drive or gone away.
+bool drive_was_released(void);
+
+// Borrow the drive while a PC has it. The PC sees the disk pulled and put back, so anything
+// it had not yet written is lost. drive_return does nothing if drive_borrow had nothing to do.
+esp_err_t drive_borrow(void);
+void drive_return(void);
