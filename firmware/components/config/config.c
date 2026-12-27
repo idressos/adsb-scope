@@ -78,6 +78,7 @@ static const field_t fields[] = {
     BOOL("alerts.watchlist", alert_watchlist),
     BOOL("alerts.rapid_descent", alert_rapid_descent),
     BOOL("alerts.orbiting", alert_orbiting),
+    INT("alerts.volume", alert_volume, 0, 100, "must be 0 to 100"),
 };
 #define FIELD_COUNT ((int)(sizeof(fields) / sizeof(fields[0])))
 
@@ -141,6 +142,7 @@ void config_defaults(config_t *config)
         .auto_rotate = true,
         .alert_squawk = true,
         .alert_watchlist = true,
+        .alert_volume = 60,
     };
 }
 
@@ -401,6 +403,7 @@ size_t config_write(const config_t *config, char *out, size_t size)
     put_section(&w, config, "ble", ",");
     put(&w, "  // brightness 0-255. idle_dim_s 0 never dims. Range is 5-160 NM.\n");
     put_section(&w, config, "display", ",");
+    put(&w, "  // volume 0-100; 0 is silent.\n");
     put_section(&w, config, "alerts", "");
     put(&w, "}\n");
     return w.length < size ? w.length : 0;

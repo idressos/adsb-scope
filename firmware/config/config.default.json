@@ -8,5 +8,6 @@
   "ble": { "device_name": "adsb-scope", "pairing_pin": "" },
   // brightness 0-255. idle_dim_s 0 never dims. Range is 5-160 NM.
   "display": { "brightness": 200, "idle_dim_s": 300, "default_range_nm": 40, "auto_rotate": true },
-  "alerts": { "squawk": true, "watchlist": true, "rapid_descent": false, "orbiting": false }
+  // volume 0-100; 0 is silent.
+  "alerts": { "squawk": true, "watchlist": true, "rapid_descent": false, "orbiting": false, "volume": 60 }
 }

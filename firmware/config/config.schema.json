@@ -44,7 +44,8 @@
         "squawk": { "type": "boolean" },
         "watchlist": { "type": "boolean" },
         "rapid_descent": { "type": "boolean" },
-        "orbiting": { "type": "boolean" }
+        "orbiting": { "type": "boolean" },
+        "volume": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
     }
   }

@@ -51,6 +51,7 @@ test('the firmware and the schema accept and reject the same values', () => {
     'display.default_range_nm': [4, 5, 37, 160, 161, 40.5],
     'display.auto_rotate': [true, false, 1],
     'alerts.squawk': [true, false, 1, 'true', null],
+    'alerts.volume': [0, 100, 101, -1],
     'alerts.typo': [true],
     'nonsense.key': [1],
   };

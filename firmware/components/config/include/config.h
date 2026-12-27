@@ -30,6 +30,7 @@ typedef struct {
     bool    alert_watchlist;
     bool    alert_rapid_descent;
     bool    alert_orbiting;
+    int32_t alert_volume;
 } config_t;
 
 void config_defaults(config_t *config);
