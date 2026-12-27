@@ -10,12 +10,15 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "flat_json.h"
 #include "icons.h"
+#include "input.h"
 #include "link.h"
 #include "scope_core.h"
 #include "ui.h"
@@ -38,6 +41,10 @@ static const uint32_t palette[16] = {
     0xB0B8C0, 0x9A8468, 0xFF6A3C, 0xFF8A2E, 0xFFAA28, 0xFFC928, 0xF4E23A, 0xC2EA3E,
     0x86E84A, 0x4CE070, 0x34DCA4, 0x30D4D8, 0x38B6FF, 0x5E98FF, 0x8E84FF, 0xC47CFF,
 };
+static const int16_t ranges[] = {5, 10, 20, 40, 80, 160};
+#define RANGE_COUNT 6
+
+#define TAP_REACH 20
 #define COLOR_ALERT 0xFF3838
 #define COLOR_RING  0x1E4A44
 #define COLOR_TICK  0x3C7A70
@@ -56,6 +63,11 @@ static render_stats_t s_stats;
 
 static render_settings_t s_settings;
 static atomic_int s_wanted_range;
+
+typedef enum { PAGE_NONE, PAGE_SETUP, PAGE_SCOPE, PAGE_LIST, PAGE_DIAGNOSTICS } page_t;
+static page_t s_chosen = PAGE_SCOPE;  // what the button last asked for
+static int64_t s_active_us;           // when the user last did something
+static bool s_dimmed, s_blank;
 static atomic_bool s_overlay;
 static atomic_bool s_screenshot_wanted;
 static SemaphoreHandle_t s_screenshot_done;
@@ -88,7 +100,7 @@ static void mark_item(const scope_item_t *item)
 
 static uint32_t item_color(const scope_item_t *item)
 {
-    const uint32_t color = item->flags & SCOPE_TGT_EMERGENCY ? COLOR_ALERT : palette[item->palette];
+    const uint32_t color = item->flags & SCOPE_TGT_EMERGENCY ? COLOR_ALERT : item->selected ? UI_WHITE : palette[item->palette];
     return item->coasting ? color >> 2 & 0x3F3F3F : color;
 }
 
@@ -137,6 +149,20 @@ static void draw_leader(const strip_t *s, const scope_item_t *item, uint32_t col
     }
 }
 
+static void draw_ring(const strip_t *s, const scope_item_t *item)
+{
+    const int inner = (SCOPE_RING_RADIUS - 1) * (SCOPE_RING_RADIUS - 1), outer = SCOPE_RING_RADIUS * SCOPE_RING_RADIUS;
+    for (int dy = -SCOPE_RING_RADIUS; dy <= SCOPE_RING_RADIUS; dy++) {
+        const int y = item->y + dy - s->y;
+        for (int dx = -SCOPE_RING_RADIUS; dx <= SCOPE_RING_RADIUS && y >= 0 && y < s->h; dx++) {
+            const int x = item->x + dx - s->x, d = dx * dx + dy * dy;
+            if (x >= 0 && x < s->w && d >= inner && d <= outer) {
+                s->pixels[y * s->w + x] = blend(s->pixels[y * s->w + x], UI_WHITE, 13);
+            }
+        }
+    }
+}
+
 // Background first, then every aircraft that touches the strip. Redrawing all of them is
 // what keeps one from erasing part of a neighbour.
 static void compose(const strip_t *s, const scope_item_t *items, int count)
@@ -156,6 +182,9 @@ static void compose(const strip_t *s, const scope_item_t *items, int count)
         const int half = SCOPE_ICON_SIZE / 2;
         draw_mask(s, item->x - half, item->y - half, SCOPE_ICON_SIZE, SCOPE_ICON_SIZE,
                   icons[item->heading == SCOPE_NO_HEADING ? SCOPE_ICON_HEADINGS : item->heading], SCOPE_ICON_SIZE / 2, color);
+        if (item->selected) {
+            draw_ring(s, item);
+        }
         const scope_box_t label = scope_label_box(item);
         if (label.x2 > label.x1) {
             int x = label.x1;
@@ -201,28 +230,40 @@ typedef struct {
 static field_t s_top = {.x = 54, .y = 6, .w = 260, .font = &font_small, .centered = true};
 static field_t s_range = {.x = 14, .y = 346, .w = 78, .font = &font_body};
 static field_t s_mode = {.x = 292, .y = 344, .w = 56, .font = &font_small};
-static field_t s_message = {.x = 24, .y = 378, .w = 320, .font = &font_body, .centered = true};
-static field_t s_debug[2] = {
-    {.x = 24, .y = 406, .w = 320, .font = &font_label, .centered = true},
-    {.x = 44, .y = 424, .w = 280, .font = &font_label, .centered = true},
+// Below the circle: what is wrong if anything is, or else the selected aircraft.
+static field_t s_strip[3] = {
+    {.x = 24, .y = 374, .w = 320, .font = &font_small, .centered = true},
+    {.x = 24, .y = 396, .w = 320, .font = &font_small, .centered = true},
+    {.x = 34, .y = 418, .w = 300, .font = &font_small, .centered = true},
 };
+#define ROWS       15
+#define ROW_Y      40
+#define ROW_HEIGHT 26
+static field_t s_rows[ROWS];
+static uint32_t s_row_icao[ROWS];
 
 static void set_field(field_t *f, uint32_t color, const char *text)
 {
-    if (strcmp(f->text, text) == 0 && f->color == color) {
+    if (strcmp(f->text, text) == 0 && (f->color == color || !text[0])) {
         return;
     }
     snprintf(f->text, sizeof(f->text), "%s", text);
     f->color = color;
     ui_clear_rect(f->x, f->y, f->w, f->font->height);
-    const int width = (int)strlen(f->text) * f->font->width;
+    const int width = ui_text_length(f->text) * f->font->width;
     ui_text(f->centered && width < f->w ? f->x + (f->w - width) / 2 : f->x, f->y, f->font, color, f->text);
     mark(f->x, f->y, f->x + f->w, f->y + f->font->height);
 }
 
 static void forget_fields(void)
 {
-    s_top.text[0] = s_range.text[0] = s_mode.text[0] = s_message.text[0] = s_debug[0].text[0] = s_debug[1].text[0] = '\0';
+    s_top.text[0] = s_range.text[0] = s_mode.text[0] = '\0';
+    for (int i = 0; i < 3; i++) {
+        s_strip[i].text[0] = '\0';
+    }
+    for (int i = 0; i < ROWS; i++) {
+        s_rows[i] = (field_t) {.x = 44, .y = (int16_t)(ROW_Y + i * ROW_HEIGHT), .w = 290, .font = &font_small};
+    }
 }
 
 static uint32_t shade(uint32_t color, float amount)
@@ -300,46 +341,346 @@ static void draw_setup_page(void)
                     : "Edit config.json on the USB drive, then eject the drive.", 3);
 }
 
-static void update_fields(int64_t now)
+// What /flight said about the selected aircraft, ready to show.
+static struct {
+    uint32_t icao;
+    char registration[12], type[8], type_name[40], airline[40], route[24], distance[8], bearing[8], speed[8];
+} s_detail;
+
+static void receive_detail(void)
+{
+    static link_detail_t raw;
+    if (!link_take_detail(&raw) || raw.icao != s_core.selected) {
+        return;
+    }
+    memset(&s_detail, 0, sizeof(s_detail));
+    s_detail.icao = raw.icao;
+    if (raw.found) {
+        flat_json_get(raw.json, "registration", s_detail.registration, sizeof(s_detail.registration));
+        flat_json_get(raw.json, "type", s_detail.type, sizeof(s_detail.type));
+        flat_json_get(raw.json, "type_name", s_detail.type_name, sizeof(s_detail.type_name));
+        flat_json_get(raw.json, "operator", s_detail.airline, sizeof(s_detail.airline));
+        flat_json_get(raw.json, "route", s_detail.route, sizeof(s_detail.route));
+        flat_json_get(raw.json, "distance_nm", s_detail.distance, sizeof(s_detail.distance));
+        flat_json_get(raw.json, "bearing_deg", s_detail.bearing, sizeof(s_detail.bearing));
+        flat_json_get(raw.json, "speed_kt", s_detail.speed, sizeof(s_detail.speed));
+    }
+}
+
+static void select_aircraft(uint32_t icao, int64_t now)
+{
+    if (icao == s_core.selected) {
+        return;
+    }
+    s_core.selected = icao;
+    memset(&s_detail, 0, sizeof(s_detail));
+    link_select(icao);
+    scope_place_labels(&s_core, &s_view, now);
+}
+
+// Copies a fixed-width text from a record, without its padding.
+static const char *unpad(char *out, const char *field, int size)
+{
+    while (size > 0 && field[size - 1] == ' ') {
+        size--;
+    }
+    memcpy(out, field, size);
+    out[size] = '\0';
+    return out;
+}
+
+// Adds a word to a line, with a gap before it.
+static void add_word(char *line, size_t size, const char *word)
+{
+    if (word[0]) {
+        const size_t length = strlen(line);
+        snprintf(line + length, size - length, "%s%s", length ? "  " : "", word);
+    }
+}
+
+static void altitude_text(char *out, size_t size, const scope_target_t *r)
+{
+    if (r->flags & SCOPE_TGT_ON_GROUND) {
+        snprintf(out, size, "ground");
+    } else if (r->altitude_25ft == SCOPE_ALT_UNKNOWN) {
+        snprintf(out, size, "-");
+    } else {
+        snprintf(out, size, "%d", r->altitude_25ft * 25);
+    }
+}
+
+static void show_selected(const scope_track_t *track, int64_t now)
+{
+    const scope_target_t *r = &track->record;
+    char line[96] = "", word[48];
+    // The frame already names the aircraft; the details follow a moment later.
+    add_word(line, sizeof(line), unpad(word, r->callsign, 8));
+    add_word(line, sizeof(line), s_detail.registration[0] ? s_detail.registration : unpad(word, r->registration, 8));
+    add_word(line, sizeof(line), s_detail.type[0] ? s_detail.type : unpad(word, r->type, 4));
+    set_field(&s_strip[0], UI_WHITE, line[0] ? line : "no name received");
+
+    line[0] = '\0';
+    snprintf(word, sizeof(word), "%.*s", s_detail.route[0] ? 16 : 24, s_detail.airline[0] ? s_detail.airline : s_detail.type_name);
+    add_word(line, sizeof(line), word);
+    add_word(line, sizeof(line), s_detail.route);
+    if (r->squawk != SCOPE_SQUAWK_UNKNOWN) {
+        snprintf(word, sizeof(word), strlen(line) <= 19 ? "squawk %04u" : "%04u", r->squawk);
+        add_word(line, sizeof(line), word);
+    }
+    set_field(&s_strip[1], UI_GREY, line);
+
+    altitude_text(line, sizeof(line), r);
+    if (r->vrate_fpm != SCOPE_VRATE_UNKNOWN && abs(r->vrate_fpm) >= 100) {
+        const size_t length = strlen(line);
+        snprintf(line + length, sizeof(line) - length, " %s%d", r->vrate_fpm > 0 ? "↑" : "↓", abs(r->vrate_fpm));
+    }
+    if (s_detail.speed[0]) {
+        snprintf(word, sizeof(word), "%.6skt", s_detail.speed);
+        strcat(strcat(line, " "), word);
+    }
+    if (s_detail.distance[0]) {
+        snprintf(word, sizeof(word), "%.7sNM %.4s°", s_detail.distance, s_detail.bearing);
+        strcat(strcat(line, " "), word);
+    }
+    set_field(&s_strip[2], palette[r->palette & 15], line);
+}
+
+static void update_strip(int64_t now)
+{
+    const link_status_t link = link_status();
+    const bool stale = s_core.have_frame && s_core.header.flags & SCOPE_HDR_FEED_STALE;
+    const scope_track_t *track = s_core.selected ? scope_find(&s_core, s_core.selected) : NULL;
+    if (link.state != LINK_UP || stale) {
+        set_field(&s_strip[0], UI_AMBER, link.state != LINK_UP ? link.detail : "Waiting for aircraft");
+        set_field(&s_strip[1], UI_GREY, "");
+        set_field(&s_strip[2], UI_GREY, "");
+    } else if (track) {
+        show_selected(track, now);
+    } else {
+        for (int i = 0; i < 3; i++) {
+            set_field(&s_strip[i], UI_GREY, "");
+        }
+    }
+
+    static int64_t next;
+    static char debug[2][64];
+    if (atomic_load(&s_overlay)) {
+        if (now >= next) {
+            next = now + 1000000;
+            const render_stats_t stats = render_stats();
+            snprintf(debug[0], sizeof(debug[0]), "p50 %.1f p99 %.1f cpu %u%% late %u", stats.p50_us / 1000.0, stats.p99_us / 1000.0,
+                     (unsigned)(stats.busy_permille + 5) / 10, (unsigned)stats.late);
+            snprintf(debug[1], sizeof(debug[1]), "heap %uk gaps %u reconn %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
+                     (unsigned)s_core.gaps, (unsigned)link.reconnects);
+        }
+        set_field(&s_strip[1], UI_GREY, debug[0]);
+        set_field(&s_strip[2], UI_GREY, debug[1]);
+    }
+}
+
+static void update_top(page_t page, int64_t now)
 {
     const scope_header_t *h = &s_core.header;
-    char text[80];  // set_field cuts it to size
+    char text[80] = "";
     if (s_core.have_frame) {
-        char count[24];
-        snprintf(count, sizeof(count), "%d of %u", s_item_count[s_shown], h->total);
         const int64_t local = h->server_time_s + (now - s_core.accepted_us) / 1000000 + h->utc_offset_min * 60;
         const int minute = (int)(local / 60 % 1440);
+        char count[24];
+        snprintf(count, sizeof(count), page == PAGE_SCOPE || h->total > h->count ? "%d of %u" : "%d",
+                 page == PAGE_SCOPE ? s_item_count[s_shown] : h->count, h->total);
         snprintf(text, sizeof(text), "%s aircraft  %02d:%02d%s", count, minute / 60, minute % 60, h->utc_offset_min ? "" : "Z");
-        set_field(&s_top, UI_GREY, text);
-    } else {
-        set_field(&s_top, UI_GREY, "");
     }
+    set_field(&s_top, UI_GREY, text);
+}
+
+static void update_scope(int64_t now)
+{
+    char text[16];
+    update_top(PAGE_SCOPE, now);
     snprintf(text, sizeof(text), "%d NM", s_view.range_nm);
     set_field(&s_range, UI_WHITE, text);
+    set_field(&s_mode, link_status().state == LINK_UP ? UI_GREEN : UI_AMBER, "Wi-Fi");
+    update_strip(now);
+}
 
+static void update_list(int64_t now)
+{
+    update_top(PAGE_LIST, now);
+    const scope_track_t *alive[SCOPE_PROTO_MAX_TARGETS];
+    int count = 0, chosen = 0;
+    for (int i = 0; i < s_core.count; i++) {
+        if (scope_alive(&s_core, &s_core.tracks[i], now)) {
+            chosen = s_core.tracks[i].record.icao24 == s_core.selected ? count : chosen;
+            alive[count++] = &s_core.tracks[i];
+        }
+    }
+    // Keep the selected aircraft in view, near the middle where possible.
+    int first = chosen - ROWS / 2;
+    first = first > count - ROWS ? count - ROWS : first;
+    first = first < 0 ? 0 : first;
+    for (int row = 0; row < ROWS; row++) {
+        if (first + row >= count) {
+            s_row_icao[row] = 0;
+            set_field(&s_rows[row], UI_GREY, "");
+            continue;
+        }
+        const scope_target_t *r = &alive[first + row]->record;
+        const bool selected = r->icao24 == s_core.selected;
+        const int distance = scope_distance_tenths(&s_core, alive[first + row], now);
+        char text[64], name[9], type[5], altitude[8];
+        unpad(name, r->callsign[0] != ' ' ? r->callsign : r->registration, 8);
+        altitude_text(altitude, sizeof(altitude), r);
+        snprintf(text, sizeof(text), "%s%-8s %-4s %6s %3d.%d", selected ? "→" : " ", name, unpad(type, r->type, 4), altitude,
+                 distance / 10, distance % 10);
+        s_row_icao[row] = r->icao24;
+        set_field(&s_rows[row], selected ? UI_WHITE : palette[r->palette & 15], text);
+    }
+}
+
+static void update_diagnostics(int64_t now, bool opened)
+{
+    static int64_t next;
+    if (!opened && now < next) {
+        return;
+    }
+    next = now + 1000000;
+    const render_stats_t stats = render_stats();
     const link_status_t link = link_status();
-    set_field(&s_mode, link.state == LINK_UP ? UI_GREEN : UI_AMBER, "Wi-Fi");
-    if (link.state != LINK_UP) {
-        set_field(&s_message, UI_AMBER, link.detail);
-    } else if (s_core.have_frame && h->flags & SCOPE_HDR_FEED_STALE) {
-        set_field(&s_message, UI_AMBER, "Waiting for aircraft");
-    } else {
-        set_field(&s_message, UI_AMBER, "");
+    const input_status_t input = input_status();
+    const int64_t up = now / 1000000;
+    char text[80];
+    int row = 0;
+#define ROW(...) do { snprintf(text, sizeof(text), __VA_ARGS__); set_field(&s_rows[row++], UI_WHITE, text); } while (0)
+    set_field(&s_top, UI_GREY, "Diagnostics");
+    ROW("firmware   %.15s", esp_app_get_description()->version);
+    ROW("%.28s", board_revision_name());
+    ROW("up         %dd %02d:%02d:%02d", (int)(up / 86400), (int)(up / 3600 % 24), (int)(up / 60 % 60), (int)(up % 60));
+    ROW("starts     %u", (unsigned)settings_boot_count());
+    ROW("last reset %d", (int)esp_reset_reason());
+    ROW("memory     %uk, low %uk", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
+        (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    ROW("draw       %.1f / %.1f ms", stats.p50_us / 1000.0, stats.p99_us / 1000.0);
+    ROW("cpu 1      %u.%u%%", (unsigned)stats.busy_permille / 10, (unsigned)stats.busy_permille % 10);
+    ROW("late       %u", (unsigned)stats.late);
+    ROW("link       %.17s", link.state == LINK_UP ? "up" : link.detail);
+    ROW("polls      %u", (unsigned)link.polls);
+    ROW("failed     %u", (unsigned)link.failures);
+    ROW("reconnects %u", (unsigned)link.reconnects);
+    ROW("bad frames %u, gaps %u", (unsigned)(s_core.malformed + s_core.out_of_order), (unsigned)s_core.gaps);
+    ROW("touch      %u errors", (unsigned)input.touch_errors);
+#undef ROW
+    _Static_assert(ROWS >= 15, "rows");
+}
+
+// ---- What the user does ----
+
+static void zoom(int step)
+{
+    int i = 0;
+    while (i < RANGE_COUNT - 1 && ranges[i] != s_view.range_nm) {
+        i++;
+    }
+    atomic_store(&s_wanted_range, ranges[(i + step + RANGE_COUNT) % RANGE_COUNT]);
+}
+
+// Widen the range until the selected aircraft is inside the circle.
+static void bring_into_view(int64_t now)
+{
+    const scope_track_t *track = scope_find(&s_core, s_core.selected);
+    if (!track) {
+        return;
+    }
+    const int distance = scope_distance_tenths(&s_core, track, now);
+    for (int i = 0; i < RANGE_COUNT; i++) {
+        if (ranges[i] >= s_view.range_nm && ranges[i] * 10 > distance) {
+            atomic_store(&s_wanted_range, ranges[i]);
+            return;
+        }
+    }
+}
+
+static void act(const input_event_t *event, page_t page, int64_t now)
+{
+    switch (event->type) {
+    case INPUT_FACE_DOWN:
+        s_blank = true;
+        link_set_paused(true);
+        return;
+    case INPUT_FACE_UP:
+        s_blank = false;
+        link_set_paused(false);
+        s_active_us = now;
+        return;
+    case INPUT_MOVED:
+        s_active_us = now;
+        return;
+    default:
+        break;
+    }
+    // The table presses on the screen while it lies face down. Only the button counts then.
+    if (s_blank) {
+        if (event->type == INPUT_BUTTON) {
+            s_blank = false;
+            link_set_paused(false);
+            s_active_us = now;
+        }
+        return;
+    }
+    s_active_us = now;
+    if (s_dimmed) {
+        return;  // the first touch only wakes the screen
     }
 
-    static int64_t next_debug;
-    if (!atomic_load(&s_overlay)) {
-        set_field(&s_debug[0], UI_GREY, "");
-        set_field(&s_debug[1], UI_GREY, "");
-    } else if (now >= next_debug) {
-        next_debug = now + 1000000;
-        const render_stats_t stats = render_stats();
-        snprintf(text, sizeof(text), "p50 %.1f p99 %.1f ms cpu %u%% late %u", stats.p50_us / 1000.0, stats.p99_us / 1000.0,
-                 (unsigned)(stats.busy_permille + 5) / 10, (unsigned)stats.late);
-        set_field(&s_debug[0], UI_GREY, text);
-        snprintf(text, sizeof(text), "heap %uk gaps %u reconn %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
-                 (unsigned)s_core.gaps, (unsigned)link.reconnects);
-        set_field(&s_debug[1], UI_GREY, text);
+    const bool list = page == PAGE_LIST;
+    switch (event->type) {
+    case INPUT_BUTTON:
+        s_chosen = page == PAGE_SCOPE ? PAGE_LIST : PAGE_SCOPE;
+        break;
+    case INPUT_BUTTON_LONG:
+        s_chosen = PAGE_DIAGNOSTICS;
+        break;
+    case INPUT_SWIPE_LEFT:
+    case INPUT_SWIPE_RIGHT:
+        if (page == PAGE_SCOPE) {
+            zoom(event->type == INPUT_SWIPE_LEFT ? 1 : -1);
+        }
+        break;
+    case INPUT_STEP_UP:
+    case INPUT_STEP_DOWN:
+        if (list || page == PAGE_SCOPE) {
+            select_aircraft(scope_step(&s_core, list ? NULL : &s_view, now, s_core.selected, event->type == INPUT_STEP_DOWN ? 1 : -1), now);
+        }
+        break;
+    case INPUT_TAP:
+        if (page == PAGE_SCOPE) {
+            select_aircraft(scope_pick(&s_core, &s_view, now, event->x, event->y, TAP_REACH), now);
+        } else if (list) {
+            const int row = (event->y - ROW_Y) / ROW_HEIGHT;
+            if (event->y >= ROW_Y && row < ROWS && s_row_icao[row]) {
+                select_aircraft(s_row_icao[row], now);
+                bring_into_view(now);
+                s_chosen = PAGE_SCOPE;
+            }
+        } else if (page == PAGE_DIAGNOSTICS) {
+            s_chosen = PAGE_SCOPE;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void update_brightness(int64_t now, bool force)
+{
+    static int shown = -1;
+    const int full = s_settings.config.brightness;
+    const int idle_s = s_settings.config.idle_dim_s;
+    s_dimmed = idle_s > 0 && now - s_active_us > idle_s * 1000000LL;
+    const int dim = full / 8 > 6 ? full / 8 : 6;
+    const int level = s_blank ? 0 : s_dimmed && dim < full ? dim : full;
+    if (level != shown || force) {
+        shown = level;
+        board_set_brightness((uint8_t)level);
     }
 }
 
@@ -409,13 +750,14 @@ static void update_items(bool scope_page, int64_t now)
 
 static void render_task(void *arg)
 {
-    enum { PAGE_NONE, PAGE_SETUP, PAGE_SCOPE } page = PAGE_NONE;
+    page_t page = PAGE_NONE;
     int64_t setup_until = 0;
     int64_t second_start = esp_timer_get_time(), busy = 0;
     uint32_t late = 0;
     TickType_t wake = xTaskGetTickCount();
     int64_t due = esp_timer_get_time();
     esp_task_wdt_add(NULL);
+    s_active_us = due;
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
@@ -431,11 +773,16 @@ static void render_task(void *arg)
         xSemaphoreGive(s_lock);
         if (changed) {
             setup_until = s_settings.source == SETTINGS_FROM_FILE ? 0 : now + SETUP_PAGE_US;
-            board_set_brightness((uint8_t)s_settings.config.brightness);
+            s_active_us = now;
         }
+        input_event_t event;
+        while (input_take(&event)) {
+            act(&event, page, now);
+        }
+        update_brightness(now, changed);
         const bool configured = s_settings.config.wifi_ssid[0] && s_settings.config.server_host[0]
             && s_settings.config.transport == TRANSPORT_WIFI;
-        const int wanted_page = configured && now >= setup_until ? PAGE_SCOPE : PAGE_SETUP;
+        const page_t wanted_page = configured && now >= setup_until ? s_chosen : PAGE_SETUP;
         const bool new_page = wanted_page != page || (changed && wanted_page == PAGE_SETUP);
         if (new_page) {
             page = wanted_page;
@@ -443,7 +790,7 @@ static void render_task(void *arg)
             forget_fields();
             if (page == PAGE_SETUP) {
                 draw_setup_page();
-            } else {
+            } else if (page == PAGE_SCOPE) {
                 draw_rings();
             }
             mark(0, 0, BOARD_LCD_W, BOARD_LCD_H);
@@ -451,17 +798,25 @@ static void render_task(void *arg)
 
         const link_frame_t *frame = link_take();
         if (frame && scope_accept(&s_core, frame->bytes, frame->length, frame->received_us, frame->new_link) == SCOPE_ACCEPTED) {
+            if (s_core.selected && !scope_find(&s_core, s_core.selected)) {
+                select_aircraft(0, now);
+            }
             scope_place_labels(&s_core, &s_view, now);
         }
+        receive_detail();
         const int range = atomic_load(&s_wanted_range);
         if (range != s_view.range_nm) {
             s_view.range_nm = (int16_t)range;
             scope_place_labels(&s_core, &s_view, now);
         }
-        if (page == PAGE_SCOPE) {
-            update_fields(now);
-        }
         update_items(page == PAGE_SCOPE, now);
+        if (page == PAGE_SCOPE) {
+            update_scope(now);
+        } else if (page == PAGE_LIST) {
+            update_list(now);
+        } else if (page == PAGE_DIAGNOSTICS) {
+            update_diagnostics(now, new_page);
+        }
         const bool drew = flush(s_items[s_shown], s_item_count[s_shown]);
         const int64_t spent = esp_timer_get_time() - now;
 

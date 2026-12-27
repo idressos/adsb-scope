@@ -37,6 +37,8 @@ int ui_glyph(const char **text);  // reads one character and returns its place i
 // Text is UTF-8; characters the font lacks appear as '?'.
 int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text);
 
+int ui_text_length(const char *text);  // in characters, not bytes
+
 // Breaks at spaces to stay inside the margins, for at most max_lines. Returns the y below.
 int ui_text_wrapped(int y, const font_t *font, uint32_t color, const char *text, int max_lines);
 

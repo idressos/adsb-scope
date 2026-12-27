@@ -320,6 +320,11 @@ static uint32_t square_root(uint64_t value)
     return (uint32_t)root;
 }
 
+bool scope_alive(const scope_core_t *core, const scope_track_t *track, int64_t now)
+{
+    return age_us(core, track, now) < DROP_US;
+}
+
 int scope_distance_tenths(const scope_core_t *core, const scope_track_t *track, int64_t now)
 {
     int32_t north, east;

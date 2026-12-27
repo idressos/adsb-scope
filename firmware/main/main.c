@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "settings.h"
+#include "input.h"
 #include "link.h"
 #include "render.h"
 #include "wifi_link.h"
@@ -50,6 +51,7 @@ void app_main(void)
     link_init();
     render_settings_t shown = snapshot();
     if (display == ESP_OK) {
+        input_start();
         display = render_start(&shown);
     }
     if (display != ESP_OK) {

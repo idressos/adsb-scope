@@ -86,6 +86,9 @@ uint32_t scope_pick(const scope_core_t *core, const scope_view_t *view, int64_t 
 // Starts with the nearest if `icao` is not among them. 0 if there are none.
 uint32_t scope_step(const scope_core_t *core, const scope_view_t *view, int64_t now, uint32_t icao, int step);
 
+// False once a target has been silent for too long to show.
+bool scope_alive(const scope_core_t *core, const scope_track_t *track, int64_t now);
+
 // Distance from home in tenths of a nautical mile.
 int scope_distance_tenths(const scope_core_t *core, const scope_track_t *track, int64_t now);
 

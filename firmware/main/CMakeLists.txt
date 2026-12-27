@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.c" "console.c" "drive.c" "icons.c" "link.c" "render.c" "settings.c"
+idf_component_register(SRCS "main.c" "console.c" "drive.c" "icons.c" "input.c" "link.c" "render.c" "settings.c"
                             "wifi_link.c"
                        PRIV_REQUIRES board config ui scope_core scope_proto esp_netif esp_wifi esp_app_format esp_timer
                                      esp_psram fatfs nvs_flash wear_levelling)

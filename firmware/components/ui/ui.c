@@ -61,6 +61,16 @@ int ui_glyph(const char **text)
     return '?' - 32;
 }
 
+int ui_text_length(const char *text)
+{
+    int length = 0;
+    while (*text) {
+        ui_glyph(&text);
+        length++;
+    }
+    return length;
+}
+
 int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text)
 {
     uint16_t shade[16];
