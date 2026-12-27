@@ -30,6 +30,7 @@ static const char *TAG = "wifi";
 #define DETAIL_US      2000000
 #define AIRSPACE_US    60000000
 #define REPORT_US      60000000
+#define RADIO_RESET_US (600 * 1000000LL)
 
 typedef struct {
     char    ssid[33], password[65], hostname[33], host[254];
@@ -203,6 +204,7 @@ static void wifi_task(void *arg)
     static wanted_t now;
     esp_netif_t *netif = NULL;
     int backoff = BACKOFF_MIN_MS;
+    int64_t offline_since = 0;
     esp_task_wdt_add(NULL);
     scope_http_init(&s_http);
     const esp_err_t started = start_wifi(&netif);
@@ -237,6 +239,15 @@ static void wifi_task(void *arg)
 
         if (!atomic_load(&s_online)) {
             scope_http_close(&s_http);
+            // Retrying is enough when the network was away. If the radio itself has got into a
+            // bad state, only starting it afresh helps.
+            const int64_t time = esp_timer_get_time();
+            offline_since = offline_since ? offline_since : time;
+            if (time - offline_since > RADIO_RESET_US) {
+                ESP_LOGW(TAG, "offline for ten minutes, restarting the radio");
+                offline_since = time;
+                apply(&now, netif);
+            }
             if (atomic_load(&s_joining)) {
                 pause_ms(100);
                 continue;
@@ -261,6 +272,7 @@ static void wifi_task(void *arg)
             continue;
         }
 
+        offline_since = 0;
         if (link_paused()) {
             pause_ms(200);
             continue;
