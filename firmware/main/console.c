@@ -269,6 +269,10 @@ static void run(char *line)
             return;
         }
     } else if (strcmp(line, "beep") == 0) {
+        if (settings_current()->alert_volume == 0) {
+            reply("ERROR: alerts.volume is 0, so there is nothing to hear");
+            return;
+        }
         sound_play(argument && strcmp(argument, "alarm") == 0 ? SOUND_ALARM : SOUND_NOTICE);
     } else if (strcmp(line, "overlay") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         render_set_overlay(argument[1] == 'n');
