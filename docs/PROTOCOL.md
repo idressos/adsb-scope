@@ -147,6 +147,12 @@ The board asks once an hour. It installs an image whose id is not its own, provi
 signed with the key of the running firmware, and goes back to the old one unless the new one draws
 the screen and reaches the server within five minutes. An image that failed twice is left alone.
 
+## Report
+
+Once a minute the board sends `/report?boots=..&up_s=..&...`: counters and measurements about
+itself, whole numbers only. The server appends them to `data/board.csv`; the columns are listed in
+`server/src/board-log.js`. The answer is `{}`.
+
 ## BLE GATT
 
 The board is the peripheral; the bridge is the central.

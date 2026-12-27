@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { AircraftDb } from './aircraft-db.js';
 import { loadAirlines } from './airlines.js';
 import { airspaceAt } from './airspace.js';
+import { BoardLog } from './board-log.js';
 import { loadConfig, watchConfig } from './config.js';
 import { Firmware } from './firmware.js';
 import { createHttpServer } from './http-server.js';
@@ -101,7 +102,9 @@ const timer = setInterval(() => {
   manager?.step().catch((err) => log(`source error: ${err.stack}`));
 }, 250);
 
+const boardLog = new BoardLog(`${args.data}/board.csv`);
 const server = createHttpServer({
+  boardLog,
   state,
   demand: () => manager?.demand(),
   firmware: new Firmware(`${args.data}/firmware.bin`),
@@ -110,6 +113,7 @@ const server = createHttpServer({
     ...state.status(),
     ...(manager ? manager.status() : { active: `replay:${args.replay}` }),
     uptime_s: Math.round(process.uptime()),
+    board: boardLog.latest,
     rss_mb: Math.round(process.memoryUsage().rss / 1048576),
   }),
 });

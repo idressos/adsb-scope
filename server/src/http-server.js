@@ -15,7 +15,7 @@ function sendDetail(res, detail) {
   res.end(body);
 }
 
-export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE, firmware = null }) {
+export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE, firmware = null, boardLog = null }) {
   const server = createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://scope');
     const json = (status, body) => {
@@ -25,6 +25,7 @@ export function createHttpServer({ state, demand, health, airspace = () => NO_AI
     };
     if (req.method !== 'GET') return json(405, { error: 'GET only' });
     if (pathname === '/health') return json(200, health());
+    if (boardLog && pathname === '/report') return boardLog.add(searchParams) ? sendDetail(res, {}) : json(400, { error: 'not a report' });
     if (firmware && pathname === '/firmware.json') return sendDetail(res, await firmware.info());
     if (firmware && pathname === '/firmware.bin') {
       const piece = await firmware.piece(searchParams.get('id'), Number(searchParams.get('offset') ?? NaN));
