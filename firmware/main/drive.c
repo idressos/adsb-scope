@@ -14,12 +14,28 @@
 static const char *TAG = "drive";
 
 #define VOLUME_LABEL "ADSB-SCOPE"
+#define UNMOUNT_TIME_MS 1500
 
 static tinyusb_msc_storage_handle_t s_storage;
 static wl_handle_t s_wl = WL_INVALID_HANDLE;
 static atomic_bool s_released;
 static atomic_bool s_switching;  // the change of owner is our own doing
 static bool s_borrowed;
+static atomic_bool s_pc_saw_no_disk;
+
+// The PC asks about once every two seconds whether the disk is there. drive_return has to
+// know that it has asked while the answer was no: a disk that comes back sooner looks
+// unchanged, and the PC would go on using, and might write back, its old copy of the files.
+// The function belongs to esp_tinyusb, so it is wrapped by the linker (see CMakeLists.txt).
+bool __real_tud_msc_test_unit_ready_cb(uint8_t lun);
+bool __wrap_tud_msc_test_unit_ready_cb(uint8_t lun)
+{
+    const bool ready = __real_tud_msc_test_unit_ready_cb(lun);
+    if (!ready) {
+        atomic_store(&s_pc_saw_no_disk, true);
+    }
+    return ready;
+}
 
 static void on_storage_event(tinyusb_msc_storage_handle_t handle, tinyusb_msc_event_t *event, void *arg)
 {
@@ -92,13 +108,29 @@ esp_err_t drive_borrow(void)
         return ESP_OK;
     }
     s_borrowed = true;
+    atomic_store(&s_pc_saw_no_disk, false);
     return switch_to(TINYUSB_MSC_STORAGE_MOUNT_APP);
+}
+
+void drive_offer(void)
+{
+    if (tud_mounted() && drive_is_ours()) {
+        switch_to(TINYUSB_MSC_STORAGE_MOUNT_USB);
+    }
 }
 
 void drive_return(void)
 {
     if (s_borrowed) {
         s_borrowed = false;
+        for (int waited = 0; waited < 5000 && !atomic_load(&s_pc_saw_no_disk); waited += 50) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
+        // Then give the desktop time to unmount it. Ubuntu keeps showing the old files if the
+        // disk is back within about a second.
+        if (tud_mounted()) {
+            vTaskDelay(pdMS_TO_TICKS(UNMOUNT_TIME_MS));
+        }
         switch_to(TINYUSB_MSC_STORAGE_MOUNT_USB);
     }
 }
