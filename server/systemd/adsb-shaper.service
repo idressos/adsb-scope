@@ -1,0 +1,17 @@
+# Template: scripts/install-server.sh fills in @SERVER@ and @NODE@ and installs it for the
+# current user.
+[Unit]
+Description=ADS-B feed for the radar scope
+# At startup the network address it listens on may not exist yet: keep trying, for ever.
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=@SERVER@
+ExecStart=@NODE@ src/main.js
+Restart=always
+RestartSec=5
+MemoryMax=600M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
