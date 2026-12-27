@@ -26,7 +26,7 @@ aircraft-db:
 
 test: server/node_modules
 	cd server && npm test
-	node --test firmware/test_host/config.test.mjs
+	node --test firmware/test_host/*.test.mjs
 
 server/node_modules: server/package-lock.json
 	cd server && npm ci
