@@ -53,6 +53,11 @@ export class ScopeState {
     return { frame, etag: this.#etag };
   }
 
+  flight(icao) {
+    const age = this.#feedAgeMs();
+    return Number.isFinite(age) ? this.#builder.detail(this.#feed, icao, age / 1000, this.#config) : null;
+  }
+
   status() {
     const age = this.#feedAgeMs();
     return { stale: this.#stale, feed_age_ms: Number.isFinite(age) ? Math.round(age) : null, sequence: this.#sequence, aircraft_in_range: this.#total };

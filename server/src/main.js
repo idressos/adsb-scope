@@ -1,9 +1,11 @@
 import { parseArgs } from 'node:util';
 import { AircraftDb } from './aircraft-db.js';
+import { loadAirlines } from './airlines.js';
 import { loadConfig, watchConfig } from './config.js';
 import { createHttpServer } from './http-server.js';
 import { localSource, onlineSource, queryArea } from './http-source.js';
 import { createRecorder, replayFile, replaySynthetic, stressFeed } from './replay.js';
+import { RouteLookup } from './routes.js';
 import { ScopeBuilder } from './scope-builder.js';
 import { ScopeState } from './scope-state.js';
 import { SeenStore } from './seen-store.js';
@@ -30,7 +32,7 @@ try {
 
 // Replays are made of invented or repeated aircraft, so they must not mark any as seen.
 const seen = args.replay ? null : new SeenStore(`${args.data}/seen.txt`);
-const builder = new ScopeBuilder({ seen });
+const builder = new ScopeBuilder({ seen, routes: args.replay ? null : new RouteLookup() });
 const state = new ScopeState(builder, config);
 const recorder = args.record ? createRecorder(args.record) : null;
 const onFeed = (feed) => {
@@ -41,6 +43,11 @@ const onFeed = (feed) => {
 AircraftDb.load(`${args.data}/aircraft.csv.gz`).then(
   (db) => { builder.setDb(db); log(`aircraft database: ${db.size} entries`); },
   (err) => log(`no aircraft database (${err.code ?? err.message}). Run: make aircraft-db`),
+);
+
+loadAirlines(`${args.data}/airlines.js.gz`).then(
+  (airlines) => builder.setAirlines(airlines),
+  (err) => log(`no airline names (${err.code ?? err.message}). Run: make aircraft-db`),
 );
 
 let manager = null;

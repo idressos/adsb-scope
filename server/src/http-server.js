@@ -1,8 +1,18 @@
 import { createServer } from 'node:http';
-import { decodeFrame } from './protocol.js';
+import { NON_ICAO, decodeFrame } from './protocol.js';
 
 const sameEtag = (header, etag) => header !== undefined
   && header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag.replace(/^W\//, ''));
+
+// The board reads this without a JSON parser, so it is one flat object on one line, with a
+// known length, whose texts are plain ASCII with nothing that needs escaping.
+function sendDetail(res, detail) {
+  const plain = Object.fromEntries(Object.entries(detail).map(([key, value]) => [key, typeof value === 'string'
+    ? value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]|["\\]/g, ' ').slice(0, 60).trim() : value]));
+  const body = JSON.stringify(plain);
+  res.writeHead(200, { 'content-type': 'application/json', 'content-length': body.length, 'cache-control': 'no-store' });
+  res.end(body);
+}
 
 export function createHttpServer({ state, demand, health }) {
   const server = createServer((req, res) => {
@@ -13,6 +23,12 @@ export function createHttpServer({ state, demand, health }) {
     };
     if (req.method !== 'GET') return json(405, { error: 'GET only' });
     if (pathname === '/health') return json(200, health());
+    const flight = /^\/flight\/(~?)([0-9a-f]{6})$/i.exec(pathname);
+    if (flight) {
+      demand();
+      const detail = state.flight(parseInt(flight[2], 16) | (flight[1] ? NON_ICAO : 0));
+      return detail ? sendDetail(res, detail) : json(404, { error: 'not in range' });
+    }
     if (pathname !== '/scope.bin' && pathname !== '/scope.json') return json(404, { error: 'not found' });
 
     demand();

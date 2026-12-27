@@ -103,6 +103,26 @@ server time, feed age). Those change every second, so an ETag over the full fram
 match. A 304 means no new source data: the board keeps its targets, treats the link as alive,
 and ages the feed itself.
 
+## Aircraft detail
+
+`/flight/:icao24` describes one aircraft; the address is six hex digits, with `~` in front if it
+is not a real ICAO address. 404 means it is not in the feed. The board asks again every two
+seconds while an aircraft is selected.
+
+The body is one flat JSON object of at most 1024 bytes, so that the board can read it without a
+parser: no nesting, and texts are printable ASCII without quotes or backslashes. A text that is
+not known is `""`, a number `null`.
+
+| Key | Type | |
+|---|---|---|
+| `icao24`, `callsign`, `registration` | text | |
+| `type`, `type_name` | text | `A20N`, `AIRBUS A-320neo` |
+| `operator` | text | airline, from the callsign prefix. Never a private owner's name |
+| `route` | text | airport codes, `LHR-DXB`. The route on file for the flight number; may be wrong |
+| `distance_nm` | number | one decimal |
+| `bearing_deg`, `speed_kt`, `altitude_ft`, `vertical_rate_fpm` | number | |
+| `squawk` | text | four digits |
+
 ## BLE GATT
 
 The board is the peripheral; the bridge is the central.

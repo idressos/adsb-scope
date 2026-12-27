@@ -1,5 +1,6 @@
 // Turns a feed into the list of targets for one frame.
-import { KT_MS, NM_M, advance, project, projectVelocity } from './geo.js';
+import { airlineCode } from './airlines.js';
+import { KT_MS, NM_M, advance, distanceBearing, project, projectVelocity } from './geo.js';
 import { MAX_TARGETS, NON_ICAO } from './protocol.js';
 
 const MAX_POSITION_AGE_S = 60;
@@ -11,15 +12,48 @@ const EMERGENCY_HOLD_MS = 4000;
 export class ScopeBuilder {
   #db;
   #seen;
+  #airlines = new Map();
+  #routes;
   #tracks = new Map();
 
-  constructor({ db = null, seen = null } = {}) {
+  constructor({ db = null, seen = null, routes = null } = {}) {
     this.#db = db;
     this.#seen = seen;
+    this.#routes = routes;
   }
 
   setDb(db) {
     this.#db = db;
+  }
+
+  setAirlines(airlines) {
+    this.#airlines = airlines;
+  }
+
+  // Everything known about one aircraft, for the detail strip. Null if it is not in the feed.
+  // The owner's name is left out on purpose: for private aircraft it is a person.
+  detail(feed, icao, feedAgeS, config) {
+    const a = feed.aircraft.find((entry) => entry.icao === icao);
+    if (!a || a.positionAgeS + feedAgeS > MAX_POSITION_AGE_S) return null;
+    const moving = a.speedKt !== null && a.track !== null;
+    const at = moving ? advance(a.lat, a.lon, a.speedKt * KT_MS, a.track, a.positionAgeS + feedAgeS) : a;
+    const { distance, bearing } = distanceBearing(config.home, at.lat, at.lon);
+    const known = a.icao & NON_ICAO ? null : this.#db?.lookup(a.icao);
+    return {
+      icao24: hexAddress(icao),
+      callsign: a.callsign,
+      registration: a.registration || known?.registration || '',
+      type: a.type || known?.type || '',
+      type_name: known?.typeName ?? '',
+      operator: this.#airlines.get(airlineCode(a.callsign)) ?? '',
+      route: this.#routes?.get(a.callsign) ?? '',
+      distance_nm: Math.round((distance / NM_M) * 10) / 10,
+      bearing_deg: Math.round(bearing) % 360,
+      speed_kt: a.speedKt === null ? null : Math.round(a.speedKt),
+      altitude_ft: a.altitudeFt,
+      vertical_rate_fpm: a.verticalRateFpm,
+      squawk: a.squawk === null ? '' : String(a.squawk).padStart(4, '0'),
+    };
   }
 
   // Record per-aircraft history. Once per feed, not once per frame.
@@ -96,6 +130,8 @@ export class ScopeBuilder {
     };
   }
 }
+
+export const hexAddress = (icao) => (icao & NON_ICAO ? '~' : '') + (icao & 0xffffff).toString(16).padStart(6, '0');
 
 export function paletteIndex({ onGround, altitudeFt }, bands) {
   if (onGround) return 1;
