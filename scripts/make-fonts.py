@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parent.parent / "firmware"
 EXTRA = "°↑↓→"  # indexes after '~', in this order; see ui.c
 CHARS = [chr(c) for c in range(32, 127)] + list(EXTRA)
-FONTS = [("font_small", "Regular", 16), ("font_body", "Regular", 20), ("font_title", "Bold", 28)]
+FONTS = [("font_label", "Regular", 13), ("font_small", "Regular", 16), ("font_body", "Regular", 20), ("font_title", "Bold", 28)]
 
 
 def render(name, style, size):

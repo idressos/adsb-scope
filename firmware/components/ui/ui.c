@@ -19,8 +19,25 @@ void ui_clear(void)
     memset(s_canvas, 0, BOARD_LCD_W * BOARD_LCD_H * sizeof(uint16_t));
 }
 
+void ui_clear_rect(int x, int y, int w, int h)
+{
+    for (int row = y; row < y + h; row++) {
+        memset(s_canvas + row * BOARD_LCD_W + x, 0, w * sizeof(uint16_t));
+    }
+}
+
+void ui_pixel(int x, int y, uint32_t color)
+{
+    s_canvas[y * BOARD_LCD_W + x] = BOARD_RGB565(color >> 16 & 0xFF, color >> 8 & 0xFF, color & 0xFF);
+}
+
+const uint16_t *ui_canvas(void)
+{
+    return s_canvas;
+}
+
 // Reads one UTF-8 character and returns its place in the font.
-static int next_glyph(const char **text)
+int ui_glyph(const char **text)
 {
     static const uint16_t extra[] = {0x00B0, 0x2191, 0x2193, 0x2192};
     const uint8_t *p = (const uint8_t *)*text;
@@ -51,7 +68,7 @@ int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text)
         shade[i] = BOARD_RGB565((color >> 16 & 0xFF) * i / 15, (color >> 8 & 0xFF) * i / 15, (color & 0xFF) * i / 15);
     }
     while (*text && x >= 0 && y >= 0 && x + font->width <= BOARD_LCD_W - UI_MARGIN && y + font->height <= BOARD_LCD_H) {
-        const uint8_t *row = font->data + next_glyph(&text) * font->height * font->stride;
+        const uint8_t *row = font->data + ui_glyph(&text) * font->height * font->stride;
         for (int gy = 0; gy < font->height; gy++, row += font->stride) {
             uint16_t *out = s_canvas + (y + gy) * BOARD_LCD_W + x;
             for (int gx = 0; gx < font->width; gx++) {
@@ -88,9 +105,4 @@ int ui_text_wrapped(int y, const font_t *font, uint32_t color, const char *text,
         y += font->height;
     }
     return y;
-}
-
-esp_err_t ui_show(void)
-{
-    return board_draw(0, 0, BOARD_LCD_W, BOARD_LCD_H, s_canvas, BOARD_LCD_W);
 }

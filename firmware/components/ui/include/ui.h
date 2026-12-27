@@ -1,5 +1,5 @@
-// Drawing into one full-screen canvas in PSRAM, then sending parts of it to the panel.
-// One task only.
+// Text and pixels on one full-screen canvas in PSRAM. The renderer puts the aircraft on
+// top of it and sends the result to the panel. One task only.
 #pragma once
 
 #include <stdint.h>
@@ -11,6 +11,7 @@ typedef struct {
     const uint8_t *data;
 } font_t;
 
+extern const font_t font_label;  // 13 px, 8x16: see SCOPE_LABEL_CHAR_W
 extern const font_t font_small;  // 16 px
 extern const font_t font_body;   // 20 px
 extern const font_t font_title;  // 28 px bold
@@ -27,6 +28,10 @@ extern const font_t font_title;  // 28 px bold
 
 esp_err_t ui_init(void);
 void ui_clear(void);
+void ui_clear_rect(int x, int y, int w, int h);
+void ui_pixel(int x, int y, uint32_t color);
+const uint16_t *ui_canvas(void);  // BOARD_LCD_W pixels to a row
+int ui_glyph(const char **text);  // reads one character and returns its place in a font
 
 // Draws on black and returns the x after the last character. Stops at the right margin.
 // Text is UTF-8; characters the font lacks appear as '?'.
@@ -35,4 +40,3 @@ int ui_text(int x, int y, const font_t *font, uint32_t color, const char *text);
 // Breaks at spaces to stay inside the margins, for at most max_lines. Returns the y below.
 int ui_text_wrapped(int y, const font_t *font, uint32_t color, const char *text, int max_lines);
 
-esp_err_t ui_show(void);
