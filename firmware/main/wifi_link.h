@@ -1,4 +1,4 @@
-// Transport mode A: poll the server over Wi-Fi.
+// Polls the server over Wi-Fi.
 #pragma once
 
 #include "config.h"

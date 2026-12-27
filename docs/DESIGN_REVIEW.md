@@ -119,19 +119,14 @@ own tick is 32-bit at 1 kHz. *Change:* soak builds start the tick a few minutes 
 **B11. Clock (shown from server time; setting the RTC comes later).** The PCF85063 drifts and the brief has no timezone. *Change:* correct it from
 the server time in each frame, and show UTC unless you set a timezone.
 
-**B12. (Done.) Swap Phases 6 and 7.** Alerts and airspace change what goes over the link, so BLE is
-better built after them.
-
 **B13. Access control (done).** The shaper has no authentication, and offsets from home next to public
 aircraft positions reveal the home location. *Change:* bind to the LAN only.
 
 **B14. (Done.) OTA is one word in Phase 8.** *Change:* the board pulls from the shaper, checks its
-signature, and rolls back if the new image fails its health check. In BLE mode, update by cable.
+signature, and rolls back if the new image fails its health check.
 
 **B15. JSON has no comments**, but the brief asks for a commented `config.json`. **Done:**
 `//` and `/* */` comments are allowed.
-
-**B16. The soak takes 14 days on one board**, seven per mode, or seven days on two boards.
 
 **B17. Ground traffic crowds out the sky.** Found on live data: near an airport the 40 nearest
 aircraft are all parked. **Done:** left out unless `show_ground` is set.

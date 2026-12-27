@@ -3,8 +3,7 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: complete except for the week-long endurance test (`docs/RELIABILITY.md`) and Bluetooth
-mode, which is put off.
+Status: complete, with a week-long endurance test in progress (`docs/RELIABILITY.md`).
 
 ## Using it
 
@@ -150,6 +149,6 @@ the alternatives, including paid ones.
 
 ## Documents
 
-- `docs/PROTOCOL.md`: wire format and BLE layout, the single source of truth
+- `docs/PROTOCOL.md`: what the server and the board exchange, the single source of truth
 - `docs/DESIGN_REVIEW.md`: where and why this differs from the original brief
 - `docs/RELIABILITY.md`: soak-test results, once there are any

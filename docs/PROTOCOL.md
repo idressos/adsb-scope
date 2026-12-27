@@ -1,8 +1,7 @@
 # Protocol
 
-The single source of truth for the `/scope.bin` frame and the BLE GATT layout. Server,
-bridge and firmware all follow this file. A change to the format bumps the version byte
-and updates every side in the same commit.
+The single source of truth for what the server and the board exchange, all of it over HTTP. A
+change to the frame format bumps the version byte and updates both sides in the same commit.
 
 **Current version: 1.** All integers are little-endian. Every field is naturally aligned.
 
@@ -152,52 +151,3 @@ the screen and reaches the server within five minutes. An image that failed twic
 Once a minute the board sends `/report?boots=..&up_s=..&...`: counters and measurements about
 itself, whole numbers only. The server appends them to `data/board.csv`; the columns are listed in
 `server/src/board-log.js`. The answer is `{}`.
-
-## BLE GATT
-
-The board is the peripheral; the bridge is the central.
-
-| | UUID | Properties |
-|---|---|---|
-| Service | `6d8a02e3-c32b-44eb-b05a-5a84a6a6f1b4` | |
-| Scope | `6d8a0001-c32b-44eb-b05a-5a84a6a6f1b4` | write without response, central → board |
-| Control | `6d8a0002-c32b-44eb-b05a-5a84a6a6f1b4` | write, central → board |
-| Status | `6d8a0003-c32b-44eb-b05a-5a84a6a6f1b4` | notify, board → central |
-
-### Scope: chunked messages
-
-Each write is a 4-byte chunk header followed by payload, up to ATT MTU − 3 bytes in total.
-
-| Off | Type | Field |
-|---|---|---|
-| 0 | u8 | message type: 1 scope frame, 2 flight detail, 3 airspace |
-| 1 | u8 | message id, incremented per message, wraps |
-| 2 | u8 | chunk index, from 0 |
-| 3 | u8 | chunk count, 1 to 255 |
-
-Type 1 is the `/scope.bin` body, unmodified. Types 2 and 3 are the `/flight/:icao24` and
-`/airspace.json` bodies, at most 1024 bytes each. Chunks arrive in order. A chunk with a
-different id, or an unexpected index, discards the partial message. At the minimum MTU of 23
-a full frame takes 112 chunks.
-
-### Control: central → board
-
-| Bytes | Meaning |
-|---|---|
-| `01` u32 icao | select aircraft and show its detail; 0 clears |
-
-### Status: board → central
-
-Sent on change and every 10 s. The user selects on the board, so this is how the bridge learns
-whose detail to send.
-
-| Off | Type | Field |
-|---|---|---|
-| 0 | u8 | status version, 1 |
-| 1 | u8 | health flags: bit0 rebooted by the health monitor, bit1 config error |
-| 2 | u16 | reserved, zero |
-| 4 | u32 | selected ICAO address, 0 for none |
-| 8 | u32 | last accepted sequence |
-| 12 | u32 | uptime, seconds |
-
-Sixteen bytes, so it fits one notification at the minimum MTU.

@@ -1,5 +1,5 @@
-// The link to the server. Whichever transport is in use (Wi-Fi now, BLE later) puts frames
-// in here and the renderer takes them out; neither knows the other.
+// Hands frames and details from the network task to the renderer, so that neither ever waits
+// for the other.
 #pragma once
 
 #include <stdbool.h>
@@ -42,7 +42,7 @@ typedef struct {
 void link_init(void);
 
 // Which aircraft the renderer wants details of (0 for none), and whether it wants anything
-// at all: while the screen is off the transport stays connected but stops asking.
+// at all: while the screen is off the network task stays connected but stops asking.
 void link_select(uint32_t icao);
 uint32_t link_selected(void);
 void link_set_paused(bool paused);
@@ -55,7 +55,7 @@ bool link_take_detail(link_detail_t *detail);                         // true if
 void link_put_airspace(const char *json, size_t length);
 bool link_take_airspace(char json[LINK_DETAIL_MAX + 1]);  // true if it is new
 
-// For the transport. link_back_buffer is private to it until link_publish hands it over.
+// For the network task. link_back_buffer is private to it until link_publish hands it over.
 link_frame_t *link_back_buffer(void);
 void link_publish(void);
 void link_set_state(link_state_t state, const char *detail);
