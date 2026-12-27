@@ -93,7 +93,9 @@ void app_main(void)
         }
         redraw = console_poll(100);
         if (drive_was_released()) {
-            settings_reload();
+            if (!settings_reload()) {
+                drive_offer();  // so that the mistake can be fixed
+            }
             redraw = true;
         }
         if (ours != drive_is_ours()) {

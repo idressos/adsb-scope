@@ -3,7 +3,7 @@
 
   configure.py set wifi.ssid=Home wifi.password=- server.host=192.168.1.10
   configure.py get [name]
-  configure.py status | reload | reboot | logs | console
+  configure.py status | reload | drive | reboot | logs | console
 
 "set" also saves. A value of "-" is asked for instead, so that a password stays out of the
 shell history. The board is found by its USB ID; use --port to choose between several.
@@ -127,7 +127,7 @@ def console(board):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port")
-    parser.add_argument("action", choices=["get", "set", "status", "reload", "reboot", "logs", "console", "bootloader"])
+    parser.add_argument("action", choices=["get", "set", "status", "reload", "drive", "reboot", "logs", "console", "bootloader"])
     parser.add_argument("values", nargs="*", metavar="name[=value]")
     args = parser.parse_args()
     if args.action == "bootloader":

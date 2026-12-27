@@ -16,6 +16,10 @@ bool drive_is_ours(void);
 bool drive_was_released(void);
 
 // Borrow the drive while a PC has it. The PC sees the disk pulled and put back, so anything
-// it had not yet written is lost. drive_return does nothing if drive_borrow had nothing to do.
+// it had not yet written is lost. drive_return waits, for up to 5 s, until the PC has noticed
+// that the disk was gone. It does nothing if drive_borrow had nothing to do.
 esp_err_t drive_borrow(void);
 void drive_return(void);
+
+// Show an ejected drive to the PC again, without replugging.
+void drive_offer(void);

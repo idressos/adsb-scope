@@ -176,6 +176,8 @@ static void run(char *line)
             reply("ERROR: %s", settings_error());
             return;
         }
+    } else if (strcmp(line, "drive") == 0) {
+        drive_offer();
     } else if (strcmp(line, "status") == 0) {
         show_status();
     } else if (strcmp(line, "logs") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
@@ -189,6 +191,7 @@ static void run(char *line)
         reply("set <name> <value>  change one; takes effect after save");
         reply("save                write config.json and apply");
         reply("reload              read config.json again, dropping unsaved changes");
+        reply("drive               show the USB drive again after ejecting it");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {
         reply("ERROR: unknown command, try help");
