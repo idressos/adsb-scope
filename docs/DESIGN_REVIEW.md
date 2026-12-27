@@ -59,7 +59,7 @@ CO5300 panel and CST820 touch, not SH8601 and FT3168. **Done:** detected at boot
 sequence restarting at zero means every new frame is dropped. **Done in PROTOCOL.md:** the
 sequence starts from unix time, and the board resynchronises after 10 s.
 
-**A9. Route had no data source.** ADS-B does not carry it and the aircraft database does not
+**A9. (Done.) Route had no data source.** ADS-B does not carry it and the aircraft database does not
 hold it. *Change:* look it up by callsign in adsb.lol's static route files
 (`vrs-standing-data.adsb.lol/routes/UA/UAE4.json`), on selection only, cached on the server.
 Of two callsigns tried, one resolved and one returned 404, so the board shows a dash when there
