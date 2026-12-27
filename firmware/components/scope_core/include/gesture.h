@@ -7,8 +7,7 @@
 typedef enum {
     GESTURE_NONE,
     GESTURE_TAP,          // at x, y
-    GESTURE_SWIPE_LEFT,   // once per touch
-    GESTURE_SWIPE_RIGHT,
+    GESTURE_SLIDE,        // a sideways drag moved by x pixels since the last one
     GESTURE_STEP_UP,      // one for every GESTURE_STEP_PX of a vertical drag
     GESTURE_STEP_DOWN,
 } gesture_type_t;
@@ -22,9 +21,9 @@ typedef struct {
 
 typedef struct {
     bool    down;
-    uint8_t mode;               // undecided, horizontal (finished) or vertical
+    uint8_t mode;               // undecided, horizontal or vertical
     int16_t start_x, start_y;
-    int16_t anchor_y;
+    int16_t anchor_x, anchor_y;
     int16_t farthest;
     int64_t down_us, last_us;   // when the touch began and was last seen
 } gesture_state_t;

@@ -4,7 +4,7 @@
 
 enum { UNDECIDED, HORIZONTAL, VERTICAL };
 
-#define SWIPE_PX      50
+#define SLIDE_PX      20
 #define TAP_PX        14
 #define TAP_US        700000
 #define LIFT_US       45000    // the chip sometimes misses a sample in the middle of a touch
@@ -34,14 +34,17 @@ gesture_t gesture_feed(gesture_state_t *s, int64_t now, bool touching, int x, in
     const int farthest = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
     s->farthest = farthest > s->farthest ? (int16_t)farthest : s->farthest;
     if (s->mode == UNDECIDED) {
-        if (abs(dx) >= SWIPE_PX && abs(dx) > 2 * abs(dy)) {
+        if (abs(dx) >= SLIDE_PX && 2 * abs(dx) > 3 * abs(dy)) {
             s->mode = HORIZONTAL;
-            result.type = dx < 0 ? GESTURE_SWIPE_LEFT : GESTURE_SWIPE_RIGHT;
-            return result;
+            s->anchor_x = (int16_t)x;  // count from here, so that nothing jumps
         }
         if (abs(dy) >= GESTURE_STEP_PX && abs(dy) > abs(dx)) {
             s->mode = VERTICAL;
         }
+    }
+    if (s->mode == HORIZONTAL && x != s->anchor_x) {
+        result = (gesture_t) {GESTURE_SLIDE, (int16_t)(x - s->anchor_x), (int16_t)y};
+        s->anchor_x = (int16_t)x;
     }
     if (s->mode == VERTICAL && abs(y - s->anchor_y) >= GESTURE_STEP_PX) {
         const bool up = y < s->anchor_y;
