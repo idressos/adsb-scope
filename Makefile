@@ -1,5 +1,5 @@
 # PORT is optional: make flash PORT=/dev/ttyACM0
-.PHONY: setup build flash monitor server demo aircraft-db test lint clean
+.PHONY: setup build flash monitor server demo aircraft-db test test-board lint clean
 
 setup:
 	scripts/setup.sh
@@ -31,6 +31,9 @@ test: server/node_modules
 server/node_modules: server/package-lock.json
 	cd server && npm ci
 	touch $@
+
+test-board:
+	python3 firmware/test_board/usb_config.py
 
 lint:
 	shellcheck -x -P scripts scripts/*.sh
