@@ -19,6 +19,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 0.5.3
+  espressif/esp_codec_dev:
+    component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.6.2
   espressif/esp_io_expander:
     component_hash: 7b7f91270172e46ca4597e3874f48d8412e280e8c295559f5922ec38656e3e5f
     dependencies:
@@ -93,11 +103,12 @@ dependencies:
     version: 6.1.1
 direct_dependencies:
 - espressif/cjson
+- espressif/esp_codec_dev
 - espressif/esp_io_expander_tca9554
 - espressif/esp_lcd_co5300
 - espressif/esp_lcd_sh8601
 - espressif/esp_tinyusb
 - idf
-manifest_hash: c77cab4e8d707d0dfd5a7bf60fb49fa93fa905fc6b3ed60d0bf549e520026357
+manifest_hash: b2bc85c1305e37a200f235e1dbaf59fc03dcd8636b105a6986e6b5bdb89b6a8e
 target: esp32s3
 version: 3.0.0

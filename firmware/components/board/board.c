@@ -273,6 +273,11 @@ esp_err_t board_init(void)
     return init_panel();
 }
 
+i2c_master_bus_handle_t board_i2c(void)
+{
+    return s_i2c;
+}
+
 board_revision_t board_revision(void)
 {
     return s_revision;
