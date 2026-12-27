@@ -3,7 +3,8 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: Phase 2. The server works. The firmware shows a test pattern and does not connect yet.
+Status: Phase 3. The server works. The board can be set up over USB and shows its settings, but
+does not connect to the server yet.
 
 ## Run the server
 
@@ -31,10 +32,29 @@ Record and replay: `node src/main.js --record day.jsonl`, then `--replay day.jso
 
 **Permission denied on Linux:** `sudo usermod -aG dialout "$USER"`, then log out and back in.
 
+## Set up the board
+
+Plugged into a computer, the board appears as a small drive called `ADSB-SCOPE`. Edit
+`config.json` in any text editor, then **eject** the drive: the board applies the file at once.
+If something is wrong with it, the board keeps its previous settings, says what the problem is
+on screen and in `logs/log.txt`, and shows the drive again so you can fix it. Deleting the file
+gets you a fresh one with the current settings.
+
+Or from a terminal:
+
+    scripts/configure.py set wifi.ssid=Home wifi.password=- server.host=192.168.1.10
+    scripts/configure.py get
+    scripts/configure.py status
+
+`-` asks for the value, which keeps a password out of the shell history. Saving this way takes a
+few seconds, because the drive has to disappear and come back for the computer to notice the new
+file. Passwords are stored unencrypted on the board: anyone holding it can read them.
+
 ## Test
 
     make test
     make lint       # needs shellcheck
+    make test-board # tries out the USB drive and console of a connected board (Linux desktop)
 
 ## Data sources
 

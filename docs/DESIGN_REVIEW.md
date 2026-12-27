@@ -43,7 +43,7 @@ driver and `esp_http_client` allocate per packet or per request by design.
 *Change:* zero allocations from our own tasks, enforced by a heap hook that fails the test
 build. For the system as a whole, the hourly minimum of free heap must be flat.
 
-**A5. The USB drive takes over the port used for flashing.** The chip has one internal USB
+**A5. (Done.) The USB drive takes over the port used for flashing.** The chip has one internal USB
 PHY, shared by the flashing/debug port and the drive + console device. Once Phase 3 lands,
 the automatic reset into the bootloader stops working.
 *Change:* a `bootloader` console command that `flash.sh` sends first; holding BOOT stays as
@@ -106,7 +106,7 @@ dialling through 7700. *Change:* require the code on several consecutive updates
 file. *Change:* unhealthy if its `now` stops advancing, and require a run of good polls
 before failing back, so the source does not flap.
 
-**B9. One owner for the config drive at a time.** If the PC has the drive mounted while the
+**B9. (Done.) One owner for the config drive at a time.** If the PC has the drive mounted while the
 firmware writes logs to it, the file system corrupts. The brief also puts crash logs on the SD
 card, which may be absent. *Change:* logs go to flash, held in memory while a PC has the
 drive; the last good config is mirrored in NVS.
@@ -127,7 +127,7 @@ aircraft positions reveal the home location. *Change:* bind to the LAN only.
 SHA-256, and rolls back if the new image fails its health check. In BLE mode, update by cable.
 
 **B15. JSON has no comments**, but the brief asks for a commented `config.json`. **Done:**
-`//` comments are allowed and the board will strip them.
+`//` and `/* */` comments are allowed.
 
 **B16. The soak takes 14 days on one board**, seven per mode, or seven days on two boards.
 
