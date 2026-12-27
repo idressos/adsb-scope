@@ -1,0 +1,4 @@
+# Espressif native USB: ROM bootloader, USB-Serial-JTAG and TinyUSB all use VID 303a.
+# uaccess grants the logged-in user access. ID_MM_DEVICE_IGNORE stops ModemManager
+# from probing the port as if it were a modem.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
