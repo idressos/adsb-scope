@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "flat_json.h"
+#include "gesture.h"
 #include "scope_core.h"
 #include "scope_http.h"
 
@@ -47,11 +49,59 @@ int main(void)
                        t->lead_x, t->lead_y, t->heading, t->label_slot, t->coasting, t->label, b.x1, b.y1, b.x2, b.y2, l.x1, l.y1, l.x2, l.y2);
             }
             printf("]\n");
-        } else if (strncmp(line, "fetch", 5) == 0) {  // fetch <port>
-            const scope_http_result_t result = scope_http_fetch(&http, "127.0.0.1", (uint16_t)atoi(arg));
+        } else if (strncmp(line, "fetch", 5) == 0) {  // fetch <port> [path]
+            char path[64] = "/scope.bin";
+            const int port = (int)strtol(arg, &arg, 10);
+            sscanf(arg, " %63s", path);
+            const scope_http_result_t result = scope_http_fetch(&http, "127.0.0.1", (uint16_t)port, path, strcmp(path, "/scope.bin") == 0);
             printf("{\"result\":%d,\"length\":%zu,\"connects\":%" PRIu32 ",\"newLink\":%d,\"error\":\"%s\",\"valid\":%d}\n", result,
                    http.body_length, http.connects, http.new_link, http.error ? http.error : "",
-                   result == SCOPE_HTTP_FRAME && memcmp(http.body, "SCOP", 4) == 0);
+                   result == SCOPE_HTTP_BODY && memcmp(http.body, "SCOP", 4) == 0);
+        } else if (strncmp(line, "json", 4) == 0) {  // json <key>: from the last body fetched
+            char value[64];
+            arg[strcspn(arg, "\n")] = '\0';
+            const bool found = flat_json_get((const char *)http.body, arg, value, sizeof(value));
+            printf(found ? "\"%s\"\n" : "null\n", value);
+        } else if (strncmp(line, "select", 6) == 0) {
+            core.selected = (uint32_t)strtoul(arg, NULL, 10);
+            printf("%d\n", scope_find(&core, core.selected) ? scope_distance_tenths(&core, scope_find(&core, core.selected), 0) : -1);
+        } else if (strncmp(line, "pick", 4) == 0) {  // pick <x> <y>
+            const int x = (int)strtol(arg, &arg, 10), y = (int)strtol(arg, &arg, 10);
+            printf("%" PRIu32 "\n", scope_pick(&core, &view, 0, x, y, 20));
+        } else if (strncmp(line, "step", 4) == 0) {  // step <icao> <direction> <all>
+            const uint32_t icao = (uint32_t)strtoul(arg, &arg, 10);
+            const int direction = (int)strtol(arg, &arg, 10);
+            printf("%" PRIu32 "\n", scope_step(&core, atoi(arg) ? NULL : &view, 0, icao, direction));
+        } else if (strncmp(line, "touch", 5) == 0) {  // touch <ms>,<x>,<y> ...; x of -1 is no touch
+            gesture_state_t state = {0};
+            const char *separator = "";
+            printf("[");
+            for (char *p = strtok(arg, " \n"); p; p = strtok(NULL, " \n")) {
+                long ms;
+                int x, y;
+                sscanf(p, "%ld,%d,%d", &ms, &x, &y);
+                const gesture_t g = gesture_feed(&state, ms * 1000LL, x >= 0, x, y);
+                if (g.type != GESTURE_NONE) {
+                    printf("%s[%d,%d,%d]", separator, g.type, g.x, g.y);
+                    separator = ",";
+                }
+            }
+            printf("]\n");
+        } else if (strncmp(line, "button", 6) == 0) {  // button <ms>,<level> ...
+            button_state_t state = {0};
+            const char *separator = "";
+            printf("[");
+            for (char *p = strtok(arg, " \n"); p; p = strtok(NULL, " \n")) {
+                long ms;
+                int level;
+                sscanf(p, "%ld,%d", &ms, &level);
+                const button_event_t e = button_feed(&state, ms * 1000LL, level);
+                if (e) {
+                    printf("%s%d", separator, e);
+                    separator = ",";
+                }
+            }
+            printf("]\n");
         }
         fflush(stdout);
     }

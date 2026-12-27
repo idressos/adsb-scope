@@ -20,7 +20,7 @@ const cli = join(dir, 'cli');
 execFileSync(process.env.CC ?? 'cc', [
   '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover', '-I', here('../components/scope_core/include'),
   '-I', here('../components/scope_proto/include'), here('scope_cli.c'), here('../components/scope_core/scope_core.c'),
-  here('../components/scope_core/scope_http.c'), '-o', cli,
+  ...['scope_http.c', 'gesture.c', 'flat_json.c'].map((f) => here(`../components/scope_core/${f}`)), '-o', cli,
 ], { stdio: 'inherit' });
 
 function board(t) {
@@ -37,7 +37,8 @@ function board(t) {
     accept: (ms, frame, newLink = false) => ask(`accept ${ms} ${Number(newLink)} ${frame.toString('hex')}`),
     layout: (ms) => ask(`layout ${ms}`),
     range: (nm) => ask(`range ${nm}`),
-    fetch: (port) => ask(`fetch ${port}`),
+    fetch: (port, path = '') => ask(`fetch ${port} ${path}`),
+    ask,
   };
 }
 const target = (over = {}) => ({
@@ -193,7 +194,7 @@ test('odd servers give an error, never a hang or a crash', async (t) => {
   const answers = {
     'not a scope server': ['hello\r\n\r\n', 'HTTP/1.1 200 OK\r\n\r\n', 'HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\n', `HTTP/1.1 200 OK\r\nX: ${'y'.repeat(2000)}`,
       'HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\ntoo much'],
-    'server error': ['HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'],
+    'server error': ['HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n'],
     'connection lost': ['HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nshort', 'HTTP/1.1 200'],
   };
   for (const [error, replies] of Object.entries(answers)) {
@@ -210,4 +211,66 @@ test('odd servers give an error, never a hang or a crash', async (t) => {
   assert.equal((await b.fetch(port)).error, 'server not answering');
   assert.ok(performance.now() - start < 4000);
   silent.close();
+});
+
+test('details share the connection, and a missing aircraft does not break it', async (t) => {
+  const b = board(t);
+  const body = frame(1, [target()]);
+  const detail = { icao24: '000001', callsign: 'route":x', operator: 'Egypt Air, "route"'.replaceAll('"', ''), route: 'CAI-LHR', distance_nm: 12.3, altitude_ft: null, squawk: '0042' };
+  detail.callsign = 'MSR986';
+  const state = { current: () => ({ frame: body, etag: 'W/"1"' }), flight: (icao) => (icao === 1 ? detail : null) };
+  const server = createHttpServer({ state, demand() {}, health: () => ({}) });
+  const port = await listen(server);
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  assert.equal((await b.fetch(port)).result, 0);
+  assert.equal((await b.fetch(port, '/flight/000001')).result, 0);
+  const read = (key) => b.ask(`json ${key}`);
+  assert.deepEqual([await read('route'), await read('operator'), await read('distance_nm'), await read('altitude_ft'), await read('squawk'), await read('nope'), await read('rout')],
+    ['CAI-LHR', 'Egypt Air, route', '12.3', '', '0042', null, null]);
+  assert.equal((await b.fetch(port, '/flight/000002')).result, 2);
+  const last = await b.fetch(port);
+  assert.deepEqual([last.result, last.connects], [1, 1], 'still the first connection, and the ETag still holds');
+});
+
+test('picking and stepping through aircraft', async (t) => {
+  const b = board(t);
+  // 40 NM over 168 px: 441 m to a pixel. Sorted by distance, the last one outside the circle.
+  await b.accept(0, frame(1, [target({ icao: 11, northM: 4410 }), target({ icao: 12, eastM: 22_050 }), target({ icao: 13, northM: -44_100 }), target({ icao: 14, northM: 100_000 })]));
+  const pick = (x, y) => b.ask(`pick ${x} ${y}`);
+  assert.deepEqual([await pick(184, 190), await pick(234, 215), await pick(234, 222), await pick(10, 10), await pick(207, 194)], [11, 12, 0, 0, 0]);
+  const step = (icao, way, all = 0) => b.ask(`step ${icao} ${way} ${all}`);
+  assert.deepEqual([await step(0, 1), await step(0, -1), await step(11, 1), await step(12, 1), await step(13, 1), await step(13, 1, 1), await step(14, 1, 1), await step(12, -1), await step(11, -1), await step(999, 1)],
+    [11, 11, 12, 13, 13, 14, 14, 11, 11, 11]);
+  assert.equal(await b.ask('select 12'), 119);
+  assert.equal(await b.ask('select 77'), -1);
+});
+
+test('gestures', async (t) => {
+  const b = board(t);
+  const TAP = 1, LEFT = 2, RIGHT = 3, UP = 4, DOWN = 5;
+  // A finger moving from one point to another, sampled every 20 ms, then lifted.
+  const drag = (x1, y1, x2, y2, ms, { gapAt = -1 } = {}) => {
+    const samples = [];
+    for (let at = 0; at <= ms; at += 20) {
+      const f = ms ? at / ms : 0;
+      samples.push(at === gapAt ? `${at},-1,-1` : `${at},${Math.round(x1 + (x2 - x1) * f)},${Math.round(y1 + (y2 - y1) * f)}`);
+    }
+    for (let at = ms + 20; at <= ms + 120; at += 20) samples.push(`${at},-1,-1`);
+    return b.ask(`touch ${samples.join(' ')}`);
+  };
+  const types = async (...args) => (await drag(...args)).map(([type]) => type);
+  assert.deepEqual(await drag(100, 200, 103, 204, 80), [[TAP, 100, 200]]);
+  assert.deepEqual(await drag(100, 200, 100, 200, 80, { gapAt: 40 }), [[TAP, 100, 200]], 'a missed sample does not make two taps');
+  assert.deepEqual(await types(100, 200, 100, 200, 1500), [], 'resting a finger does nothing');
+  assert.deepEqual(await types(300, 200, 100, 220, 200), [LEFT], 'one long swipe is one step');
+  assert.deepEqual(await types(60, 200, 160, 190, 200), [RIGHT]);
+  assert.deepEqual(await types(180, 300, 185, 195, 300), [UP, UP, UP]);
+  assert.deepEqual(await types(180, 100, 170, 165, 200), [DOWN, DOWN]);
+  assert.deepEqual(await types(180, 100, 200, 100, 200), [], 'a small slip is neither tap nor swipe');
+});
+
+test('button presses', async (t) => {
+  const b = board(t);
+  const press = (ms, held) => b.ask(`button 0,0 ${Array.from({ length: 80 }, (_, i) => `${20 + i * 20},${Number(i * 20 >= ms && i * 20 < ms + held)}`).join(' ')}`);
+  assert.deepEqual([await press(100, 200), await press(100, 1200), await press(100, 20), await press(100, 700)], [[1], [2], [], [1]]);
 });

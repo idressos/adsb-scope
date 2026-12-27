@@ -25,7 +25,7 @@ static void position_dm(const scope_core_t *core, const scope_track_t *t, int64_
     *east = t->east_dm + (int32_t)(t->record.vel_east_dms * elapsed / 1000000) + (int32_t)(t->slide_east * left / SLIDE_US);
 }
 
-static const scope_track_t *find(const scope_core_t *core, uint32_t icao)
+const scope_track_t *scope_find(const scope_core_t *core, uint32_t icao)
 {
     for (int i = 0; i < core->count; i++) {
         if (core->tracks[i].record.icao24 == icao) {
@@ -72,7 +72,7 @@ scope_result_t scope_accept(scope_core_t *core, const void *frame, size_t length
             .east_dm = records[i].east_10m * 100,
             .label_slot = SCOPE_LABEL_RIGHT,
         };
-        const scope_track_t *old = find(core, records[i].icao24);
+        const scope_track_t *old = scope_find(core, records[i].icao24);
         if (old) {
             int32_t north, east;
             position_dm(core, old, now, &north, &east);
@@ -139,6 +139,7 @@ static bool lay_out(const scope_core_t *core, const scope_track_t *t, const scop
         .flags = t->record.flags,
         .label_slot = t->label_slot,
         .coasting = age >= COAST_US,
+        .selected = t->record.icao24 == core->selected,
     };
     const char *name = t->record.callsign[0] != ' ' ? t->record.callsign : t->record.registration;
     int length = 8;
@@ -155,7 +156,7 @@ scope_box_t scope_label_box(const scope_item_t *item)
     if (width == 0 || item->label_slot == SCOPE_LABEL_HIDDEN) {
         return (scope_box_t) {0};
     }
-    const int gap = SCOPE_ICON_SIZE / 2;
+    const int gap = item->selected ? SCOPE_RING_RADIUS + 2 : SCOPE_ICON_SIZE / 2;
     int x = item->x - width / 2;
     int y = item->y - SCOPE_LABEL_H / 2;
     switch (item->label_slot) {
@@ -169,7 +170,7 @@ scope_box_t scope_label_box(const scope_item_t *item)
 
 scope_box_t scope_item_box(const scope_item_t *item)
 {
-    const int half = SCOPE_ICON_SIZE / 2;
+    const int half = item->selected ? SCOPE_RING_RADIUS + 1 : SCOPE_ICON_SIZE / 2;
     const int tip_x = item->x + item->lead_x, tip_y = item->y + item->lead_y;
     scope_box_t box = {
         (int16_t)(item->x - half < tip_x ? item->x - half : tip_x),
@@ -213,11 +214,12 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
     const int other_count = scope_layout(core, view, now, others);
     scope_box_t taken[SCOPE_PROTO_MAX_TARGETS];
     int count = 0;
-    // Emergencies choose first, then the watchlist, then the rest from the centre outwards.
+    // Emergencies choose first, then the selected and watchlist aircraft, then the rest from the
+    // centre outwards.
     for (int rank = 0; rank < 3; rank++) {
         for (int i = 0; i < core->count; i++) {
             scope_track_t *t = &core->tracks[i];
-            const int own = t->record.flags & SCOPE_TGT_EMERGENCY ? 0 : t->record.flags & SCOPE_TGT_WATCHLIST ? 1 : 2;
+            const int own = t->record.flags & SCOPE_TGT_EMERGENCY ? 0 : t->record.flags & SCOPE_TGT_WATCHLIST || t->record.icao24 == core->selected ? 1 : 2;
             scope_item_t item;
             if (own != rank || !lay_out(core, t, view, now, &item)) {
                 continue;
@@ -259,4 +261,69 @@ int scope_layout(const scope_core_t *core, const scope_view_t *view, int64_t now
         count += lay_out(core, &core->tracks[i], view, now, &items[count]);
     }
     return count;
+}
+
+uint32_t scope_pick(const scope_core_t *core, const scope_view_t *view, int64_t now, int x, int y, int reach)
+{
+    int best = reach * reach + 1;
+    uint32_t found = 0;
+    for (int i = 0; i < core->count; i++) {
+        scope_item_t item;
+        if (lay_out(core, &core->tracks[i], view, now, &item)) {
+            const int d = (item.x - x) * (item.x - x) + (item.y - y) * (item.y - y);
+            if (d < best) {
+                best = d;
+                found = item.icao;
+            }
+        }
+    }
+    return found;
+}
+
+uint32_t scope_step(const scope_core_t *core, const scope_view_t *view, int64_t now, uint32_t icao, int step)
+{
+    uint32_t previous = 0, first = 0;
+    bool passed = false;
+    for (int i = 0; i < core->count; i++) {
+        const scope_track_t *t = &core->tracks[i];
+        scope_item_t item;
+        if (view ? !lay_out(core, t, view, now, &item) : age_us(core, t, now) >= DROP_US) {
+            continue;
+        }
+        const uint32_t own = t->record.icao24;
+        first = first ? first : own;
+        if (passed) {
+            return own;
+        }
+        if (own == icao) {
+            if (step < 0) {
+                return previous ? previous : own;
+            }
+            passed = true;
+        }
+        previous = own;
+    }
+    return passed ? icao : first;
+}
+
+static uint32_t square_root(uint64_t value)
+{
+    uint64_t root = 0;
+    for (uint64_t bit = 1ULL << 62; bit; bit >>= 2) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = root >> 1 | bit;
+        } else {
+            root >>= 1;
+        }
+    }
+    return (uint32_t)root;
+}
+
+int scope_distance_tenths(const scope_core_t *core, const scope_track_t *track, int64_t now)
+{
+    int32_t north, east;
+    position_dm(core, track, now, &north, &east);
+    const uint32_t dm = square_root((uint64_t)((int64_t)north * north + (int64_t)east * east));
+    return (int)((dm + DM_PER_NM / 20) / (DM_PER_NM / 10));
 }

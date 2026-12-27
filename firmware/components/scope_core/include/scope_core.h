@@ -23,6 +23,7 @@ typedef struct {
     bool          have_frame;
     int64_t       accepted_us; // when the last frame was accepted
     int64_t       alive_us;    // when the server last answered, with a frame or "unchanged"
+    uint32_t      selected;    // ICAO address, 0 for none
     uint32_t      accepted, duplicates, out_of_order, malformed, gaps;
 } scope_core_t;
 
@@ -39,6 +40,7 @@ typedef struct {
 enum { SCOPE_LABEL_RIGHT, SCOPE_LABEL_LEFT, SCOPE_LABEL_ABOVE, SCOPE_LABEL_BELOW, SCOPE_LABEL_HIDDEN };
 
 #define SCOPE_ICON_SIZE     24
+#define SCOPE_RING_RADIUS   16  // around the selected aircraft
 #define SCOPE_ICON_HEADINGS 64
 #define SCOPE_NO_HEADING    0xFF
 #define SCOPE_LABEL_CHAR_W  8
@@ -57,7 +59,8 @@ typedef struct {
     uint8_t  flags;           // SCOPE_TGT_*
     uint8_t  label_slot;
     bool     coasting;
-    char     label[11];       // at most 8 characters; the size leaves no padding, so items
+    bool     selected;
+    char     label[10];       // at most 8 characters; the size leaves no padding, so items
                               // can be compared with memcmp
 } scope_item_t;
 
@@ -72,6 +75,19 @@ int scope_layout(const scope_core_t *core, const scope_view_t *view, int64_t now
 // Everything the item draws lies inside this box.
 scope_box_t scope_item_box(const scope_item_t *item);
 scope_box_t scope_label_box(const scope_item_t *item);  // empty if hidden
+
+const scope_track_t *scope_find(const scope_core_t *core, uint32_t icao);
+
+// The aircraft nearest to a point on the screen and at most `reach` pixels from it, or 0.
+uint32_t scope_pick(const scope_core_t *core, const scope_view_t *view, int64_t now, int x, int y, int reach);
+
+// The next aircraft outwards (step 1) or inwards (step -1) from `icao`, in order of distance.
+// Only those inside the circle count, or all of them if view is NULL. Stops at either end.
+// Starts with the nearest if `icao` is not among them. 0 if there are none.
+uint32_t scope_step(const scope_core_t *core, const scope_view_t *view, int64_t now, uint32_t icao, int step);
+
+// Distance from home in tenths of a nautical mile.
+int scope_distance_tenths(const scope_core_t *core, const scope_track_t *track, int64_t now);
 
 // Milliseconds since the server's source last delivered data.
 int64_t scope_feed_age_ms(const scope_core_t *core, int64_t now);
