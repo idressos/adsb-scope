@@ -27,6 +27,7 @@ static const char *TAG = "health";
 #define LOW_HEAP_CHECKS  3            // in a row, ten seconds apart
 #define SLOW_US          33333
 #define SLOW_CHECKS      60           // ten minutes in a row
+#define SLOW_MIN_FRAMES  64           // drawn since the last check
 #define CHECK_EVERY_S    10
 #define HOURS            24
 #define LEAK_BYTES       4096         // decline over a day worth a warning
@@ -130,8 +131,12 @@ static void check_memory(void)
 static void check_drawing(void)
 {
     static int slow;
+    static uint32_t drawn_before;
     const render_stats_t stats = render_stats();
-    slow = stats.p99_us > SLOW_US ? slow + 1 : 0;
+    // The figure covers the last 256 frames drawn, which on a quiet screen may be hours old.
+    const bool busy = stats.drawn - drawn_before >= SLOW_MIN_FRAMES;
+    drawn_before = stats.drawn;
+    slow = busy && stats.p99_us > SLOW_US ? slow + 1 : 0;
     if (slow >= SLOW_CHECKS) {
         char why[64];
         snprintf(why, sizeof(why), "drawing slow for ten minutes: p99 %u us", (unsigned)stats.p99_us);
