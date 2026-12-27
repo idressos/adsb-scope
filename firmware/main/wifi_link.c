@@ -31,6 +31,7 @@ static const char *TAG = "wifi";
 #define AIRSPACE_US    60000000
 #define REPORT_US      60000000
 #define RADIO_RESET_US (600 * 1000000LL)
+#define RADIO_RESET_MAX_US (4 * 3600 * 1000000LL)
 
 typedef struct {
     char    ssid[33], password[65], hostname[33], host[254];
@@ -60,6 +61,14 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
         atomic_store(&s_online, false);
     }
+}
+
+// Every request goes through here: each may take several seconds, and four in a row would
+// come close to the watchdog's limit.
+static scope_http_result_t fetch(const wanted_t *now, const char *path, bool use_etag)
+{
+    esp_task_wdt_reset();
+    return scope_http_fetch(&s_http, now->host, (uint16_t)now->port, path, use_etag);
 }
 
 static const char *explain(int reason)
@@ -138,7 +147,7 @@ static void fetch_detail(const wanted_t *now)
     next = time + DETAIL_US;
     char path[24];
     snprintf(path, sizeof(path), "/flight/%s%06" PRIx32, icao & SCOPE_ICAO_NON_ICAO ? "~" : "", icao & 0xFFFFFF);
-    const scope_http_result_t result = scope_http_fetch(&s_http, now->host, (uint16_t)now->port, path, false);
+    const scope_http_result_t result = fetch(now, path, false);
     if (result == SCOPE_HTTP_BODY) {
         link_put_detail(icao, (const char *)s_http.body, s_http.body_length);
     } else if (result == SCOPE_HTTP_NOT_FOUND) {
@@ -157,7 +166,7 @@ static void fetch_airspace(const wanted_t *now)
     }
     next = time + AIRSPACE_US;
     connection = s_http.connects;
-    if (scope_http_fetch(&s_http, now->host, (uint16_t)now->port, "/airspace.json", false) == SCOPE_HTTP_BODY) {
+    if (fetch(now, "/airspace.json", false) == SCOPE_HTTP_BODY) {
         link_put_airspace((const char *)s_http.body, s_http.body_length);
     }
 }
@@ -182,7 +191,7 @@ static void send_report(const wanted_t *now)
              (unsigned long)h.least_stack, (unsigned long)h.own_allocations, (unsigned long)r.p50_us, (unsigned long)r.p99_us,
              (unsigned long)r.max_us, (unsigned long)r.late, (unsigned long)l.polls, (unsigned long)l.failures, (unsigned long)l.reconnects,
              (unsigned long)h.crashes, (unsigned long)h.restarts, (long)h.temperature_c);
-    scope_http_fetch(&s_http, now->host, (uint16_t)now->port, path, false);
+    fetch(now, path, false);
 }
 
 // Waits for the next poll, but attends to a new selection right away.
@@ -205,6 +214,9 @@ static void wifi_task(void *arg)
     esp_netif_t *netif = NULL;
     int backoff = BACKOFF_MIN_MS;
     int64_t offline_since = 0;
+    int64_t answered_at = esp_timer_get_time();
+    int64_t patience = RADIO_RESET_US;
+    bool ever_answered = false;
     esp_task_wdt_add(NULL);
     scope_http_init(&s_http);
     const esp_err_t started = start_wifi(&netif);
@@ -272,25 +284,44 @@ static void wifi_task(void *arg)
             continue;
         }
 
-        offline_since = 0;
-        if (link_paused()) {
+        if (offline_since) {
+            offline_since = 0;
+            answered_at = esp_timer_get_time();
+        }
+        // Not before the first answer: a new firmware image has to prove itself even if the
+        // board happens to lie on its face.
+        if (link_paused() && ever_answered) {
+            answered_at = esp_timer_get_time();
             pause_ms(200);
             continue;
         }
         const int64_t begun = esp_timer_get_time();
         esp_task_wdt_reset();
-        const scope_http_result_t result = scope_http_fetch(&s_http, now.host, (uint16_t)now.port, "/scope.bin", true);
+        const scope_http_result_t result = fetch(&now, "/scope.bin", true);
         const int64_t done = esp_timer_get_time();
         link_note_poll(result == SCOPE_HTTP_BODY || result == SCOPE_HTTP_UNCHANGED, done);
         if (result == SCOPE_HTTP_FAILED || result == SCOPE_HTTP_NOT_FOUND) {
             const char *why = result == SCOPE_HTTP_FAILED ? s_http.error : "not a scope server";
             ESP_LOGW(TAG, "%s: %s, retry in %d ms", now.host, why, backoff);
             link_set_state(LINK_NO_SERVER, why);
+            // An access point may keep us registered and yet pass nothing on. More likely the
+            // server is switched off, so wait longer each time.
+            if (done - answered_at > patience) {
+                ESP_LOGW(TAG, "no answer for %d minutes, joining the network afresh", (int)(patience / 60000000));
+                answered_at = done;
+                patience = patience * 2 < RADIO_RESET_MAX_US ? patience * 2 : RADIO_RESET_MAX_US;
+                backoff = BACKOFF_MIN_MS;
+                apply(&now, netif);
+                continue;
+            }
             pause_ms(backoff);
             backoff = backoff * 2 < BACKOFF_MAX_MS ? backoff * 2 : BACKOFF_MAX_MS;
             continue;
         }
         backoff = BACKOFF_MIN_MS;
+        answered_at = done;
+        patience = RADIO_RESET_US;
+        ever_answered = true;
         link_set_state(LINK_UP, "");
         if (result == SCOPE_HTTP_BODY && s_http.body_length <= SCOPE_PROTO_MAX_FRAME) {
             link_frame_t *frame = link_back_buffer();
