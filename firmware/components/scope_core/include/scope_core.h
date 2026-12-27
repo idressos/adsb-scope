@@ -57,7 +57,8 @@ typedef struct {
     uint8_t  flags;           // SCOPE_TGT_*
     uint8_t  label_slot;
     bool     coasting;
-    char     label[9];
+    char     label[11];       // at most 8 characters; the size leaves no padding, so items
+                              // can be compared with memcmp
 } scope_item_t;
 
 // Choose a side for every label so that none overlap; the less important one is hidden.
