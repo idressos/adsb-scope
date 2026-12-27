@@ -1,5 +1,6 @@
 #include "board.h"
 
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "esp_attr.h"
@@ -26,6 +27,7 @@ static const char *TAG = "board";
 #define PIN_LCD_D1   5
 #define PIN_LCD_D2   6
 #define PIN_LCD_D3   7
+#define PIN_BOOT     0
 #define LCD_HOST     SPI2_HOST
 
 #define EXIO_LCD_RST   IO_EXPANDER_PIN_NUM_0
@@ -37,7 +39,11 @@ static const char *TAG = "board";
 #define TOUCH_ADDR_V1 0x38  // FT3168
 #define TOUCH_ADDR_V2 0x15  // CST820
 
+#define IMU_ADDR_A 0x6B
+#define IMU_ADDR_B 0x6A
+
 #define V2_COLUMN_OFFSET 16
+#define I2C_TIMEOUT_MS   20
 
 
 static const sh8601_lcd_init_cmd_t v1_init[] = {
@@ -67,6 +73,8 @@ static const co5300_lcd_init_cmd_t v2_init[] = {
 
 static i2c_master_bus_handle_t s_i2c;
 static esp_io_expander_handle_t s_expander;
+static i2c_master_dev_handle_t s_touch;
+static i2c_master_dev_handle_t s_imu;
 static esp_lcd_panel_io_handle_t s_panel_io;
 static esp_lcd_panel_handle_t s_panel;
 static board_revision_t s_revision;
@@ -168,10 +176,100 @@ static esp_err_t init_panel(void)
     return esp_lcd_panel_disp_on_off(s_panel, true);
 }
 
+static esp_err_t write_register(i2c_master_dev_handle_t device, uint8_t reg, uint8_t value)
+{
+    const uint8_t data[] = {reg, value};
+    return i2c_master_transmit(device, data, sizeof(data), I2C_TIMEOUT_MS);
+}
+
+static esp_err_t read_registers(i2c_master_dev_handle_t device, uint8_t reg, uint8_t *out, size_t size)
+{
+    return i2c_master_transmit_receive(device, &reg, 1, out, size, I2C_TIMEOUT_MS);
+}
+
+static esp_err_t add_device(uint16_t address, i2c_master_dev_handle_t *device)
+{
+    const i2c_device_config_t config = {.device_address = address, .scl_speed_hz = 400000};
+    return i2c_master_bus_add_device(s_i2c, &config, device);
+}
+
+static void configure_touch(void)
+{
+    if (s_revision == BOARD_REV_V2) {
+        write_register(s_touch, 0xFE, 1);  // CST820: do not go to sleep, or it stops answering
+    }
+}
+
+static esp_err_t init_inputs(void)
+{
+    const gpio_config_t button = {.pin_bit_mask = 1ULL << PIN_BOOT, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    ESP_RETURN_ON_ERROR(gpio_config(&button), TAG, "button");
+    ESP_RETURN_ON_ERROR(add_device(s_revision == BOARD_REV_V1 ? TOUCH_ADDR_V1 : TOUCH_ADDR_V2, &s_touch), TAG, "touch");
+    configure_touch();
+
+    // The motion sensor is a convenience: without it the board still works.
+    const uint16_t address = i2c_master_probe(s_i2c, IMU_ADDR_A, 100) == ESP_OK ? IMU_ADDR_A : IMU_ADDR_B;
+    uint8_t id = 0;
+    if (add_device(address, &s_imu) != ESP_OK || read_registers(s_imu, 0x00, &id, 1) != ESP_OK || id != 0x05) {
+        ESP_LOGW(TAG, "no motion sensor");
+        s_imu = NULL;
+        return ESP_OK;
+    }
+    write_register(s_imu, 0x02, 0x60);  // CTRL1: step through registers when reading several
+    write_register(s_imu, 0x03, 0x1D);  // CTRL2: 4 g full scale, 21 samples a second, low power
+    write_register(s_imu, 0x08, 0x01);  // CTRL7: accelerometer on, gyroscope off
+    return ESP_OK;
+}
+
+esp_err_t board_touch(bool *touching, int *x, int *y)
+{
+    // Number of points, then x and y of the first, high byte first with flags in its top
+    // half. The FT3168 and the CST820 agree on this.
+    uint8_t data[5];
+    ESP_RETURN_ON_FALSE(s_touch, ESP_ERR_INVALID_STATE, TAG, "no touch");
+    const esp_err_t err = read_registers(s_touch, 0x02, data, sizeof(data));
+    if (err != ESP_OK) {
+        return err;
+    }
+    *x = (data[1] & 0x0F) << 8 | data[2];
+    *y = (data[3] & 0x0F) << 8 | data[4];
+    const int points = data[0] & 0x0F;
+    *touching = points >= 1 && points <= 5 && *x < BOARD_LCD_W && *y < BOARD_LCD_H;
+    return ESP_OK;
+}
+
+void board_touch_reset(void)
+{
+    esp_io_expander_set_level(s_expander, EXIO_TOUCH_RST, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    esp_io_expander_set_level(s_expander, EXIO_TOUCH_RST, 1);
+    vTaskDelay(pdMS_TO_TICKS(150));
+    configure_touch();
+}
+
+esp_err_t board_acceleration(int16_t mg[3])
+{
+    uint8_t data[6];
+    if (!s_imu) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    const esp_err_t err = read_registers(s_imu, 0x35, data, sizeof(data));
+    for (int i = 0; i < 3 && err == ESP_OK; i++) {
+        mg[i] = (int16_t)((int16_t)(data[2 * i + 1] << 8 | data[2 * i]) * 1000 / 8192);
+    }
+    return err;
+}
+
+bool board_boot_button(void)
+{
+    return gpio_get_level(PIN_BOOT) == 0;
+}
+
 esp_err_t board_init(void)
 {
     ESP_RETURN_ON_ERROR(init_expander(), TAG, "expander");
     ESP_RETURN_ON_ERROR(detect_revision(), TAG, "revision");
+    ESP_RETURN_ON_ERROR(init_inputs(), TAG, "inputs");
     return init_panel();
 }
 

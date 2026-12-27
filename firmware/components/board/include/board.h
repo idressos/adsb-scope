@@ -1,6 +1,7 @@
 // Waveshare ESP32-S3-Touch-AMOLED-1.8, hardware revisions V1 and V2.
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -27,6 +28,16 @@ const char *board_revision_name(void);
 
 // 0x00 to 0xFF.
 esp_err_t board_set_brightness(uint8_t level);
+
+// Inputs, for one task only. Both touch chips report in screen pixels. Errors mean that the
+// chip did not answer; board_touch_reset may bring it back.
+esp_err_t board_touch(bool *touching, int *x, int *y);
+void board_touch_reset(void);
+esp_err_t board_acceleration(int16_t mg[3]);  // x, y, z in thousandths of g
+bool board_boot_button(void);                 // true while pressed
+
+// Lying face up, z reads about -1000.
+#define BOARD_FACE_DOWN_SIGN 1
 
 #define BOARD_STRIP_ROWS 16
 
