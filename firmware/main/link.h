@@ -31,7 +31,25 @@ typedef struct {
     int64_t  alive_us;     // when the server last answered
 } link_status_t;
 
+#define LINK_DETAIL_MAX 1024
+
+typedef struct {
+    uint32_t icao;
+    bool     found;                      // false: the server does not know this aircraft
+    char     json[LINK_DETAIL_MAX + 1];  // the body of /flight, see docs/PROTOCOL.md
+} link_detail_t;
+
 void link_init(void);
+
+// Which aircraft the renderer wants details of (0 for none), and whether it wants anything
+// at all: while the screen is off the transport stays connected but stops asking.
+void link_select(uint32_t icao);
+uint32_t link_selected(void);
+void link_set_paused(bool paused);
+bool link_paused(void);
+
+void link_put_detail(uint32_t icao, const char *json, size_t length);  // NULL if not found
+bool link_take_detail(link_detail_t *detail);                         // true if it is new
 
 // For the transport. link_back_buffer is private to it until link_publish hands it over.
 link_frame_t *link_back_buffer(void);

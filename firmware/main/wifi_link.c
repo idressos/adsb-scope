@@ -1,6 +1,8 @@
 #include "wifi_link.h"
 
+#include <inttypes.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_check.h"
@@ -20,6 +22,7 @@ static const char *TAG = "wifi";
 
 #define BACKOFF_MIN_MS 1000
 #define BACKOFF_MAX_MS 30000
+#define DETAIL_US      2000000
 
 typedef struct {
     char    ssid[33], password[65], hostname[33], host[254];
@@ -113,6 +116,43 @@ static void pause_ms(int64_t ms)
     }
 }
 
+// Details of the selected aircraft: at once when it changes, then every two seconds.
+static void fetch_detail(const wanted_t *now)
+{
+    static uint32_t last_icao;
+    static int64_t next;
+    const uint32_t icao = link_selected();
+    const int64_t time = esp_timer_get_time();
+    if (!icao || (icao == last_icao && time < next)) {
+        return;
+    }
+    last_icao = icao;
+    next = time + DETAIL_US;
+    char path[24];
+    snprintf(path, sizeof(path), "/flight/%s%06" PRIx32, icao & SCOPE_ICAO_NON_ICAO ? "~" : "", icao & 0xFFFFFF);
+    const scope_http_result_t result = scope_http_fetch(&s_http, now->host, (uint16_t)now->port, path, false);
+    if (result == SCOPE_HTTP_BODY) {
+        link_put_detail(icao, (const char *)s_http.body, s_http.body_length);
+    } else if (result == SCOPE_HTTP_NOT_FOUND) {
+        link_put_detail(icao, NULL, 0);
+    }
+    // A failure closes the connection, and the next frame poll reports it.
+}
+
+// Waits for the next poll, but attends to a new selection right away.
+static void wait_for_poll(const wanted_t *now, int64_t until)
+{
+    static uint32_t seen;
+    do {
+        if (link_selected() != seen) {
+            seen = link_selected();
+            fetch_detail(now);
+        }
+        const int64_t left = (until - esp_timer_get_time()) / 1000;
+        pause_ms(left < 50 ? left : 50);
+    } while (esp_timer_get_time() < until && !atomic_load(&s_wanted_changed));
+}
+
 static void wifi_task(void *arg)
 {
     static wanted_t now;
@@ -175,21 +215,26 @@ static void wifi_task(void *arg)
             continue;
         }
 
+        if (link_paused()) {
+            pause_ms(200);
+            continue;
+        }
         const int64_t begun = esp_timer_get_time();
         esp_task_wdt_reset();
-        const scope_http_result_t result = scope_http_fetch(&s_http, now.host, (uint16_t)now.port);
+        const scope_http_result_t result = scope_http_fetch(&s_http, now.host, (uint16_t)now.port, "/scope.bin", true);
         const int64_t done = esp_timer_get_time();
-        link_note_poll(result != SCOPE_HTTP_FAILED, done);
-        if (result == SCOPE_HTTP_FAILED) {
-            ESP_LOGW(TAG, "%s: %s, retry in %d ms", now.host, s_http.error, backoff);
-            link_set_state(LINK_NO_SERVER, s_http.error);
+        link_note_poll(result == SCOPE_HTTP_BODY || result == SCOPE_HTTP_UNCHANGED, done);
+        if (result == SCOPE_HTTP_FAILED || result == SCOPE_HTTP_NOT_FOUND) {
+            const char *why = result == SCOPE_HTTP_FAILED ? s_http.error : "not a scope server";
+            ESP_LOGW(TAG, "%s: %s, retry in %d ms", now.host, why, backoff);
+            link_set_state(LINK_NO_SERVER, why);
             pause_ms(backoff);
             backoff = backoff * 2 < BACKOFF_MAX_MS ? backoff * 2 : BACKOFF_MAX_MS;
             continue;
         }
         backoff = BACKOFF_MIN_MS;
         link_set_state(LINK_UP, "");
-        if (result == SCOPE_HTTP_FRAME) {
+        if (result == SCOPE_HTTP_BODY && s_http.body_length <= SCOPE_PROTO_MAX_FRAME) {
             link_frame_t *frame = link_back_buffer();
             memcpy(frame->bytes, s_http.body, s_http.body_length);
             frame->length = s_http.body_length;
@@ -197,7 +242,8 @@ static void wifi_task(void *arg)
             frame->new_link = s_http.new_link;
             link_publish();
         }
-        pause_ms(now.poll_ms - (done - begun) / 1000);
+        fetch_detail(&now);
+        wait_for_poll(&now, begun + now.poll_ms * 1000LL);
     }
 }
 

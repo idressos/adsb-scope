@@ -1,5 +1,6 @@
 #include "link.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +14,10 @@ static link_frame_t *s_back = &s_frames[0], *s_ready = &s_frames[1], *s_front = 
 static bool s_fresh;
 static link_status_t s_status;
 static bool s_was_up;
+static link_detail_t s_detail;
+static bool s_detail_fresh;
+static atomic_uint s_selected;
+static atomic_bool s_paused;
 static StaticSemaphore_t s_lock_storage;
 static SemaphoreHandle_t s_lock;
 
@@ -83,4 +88,52 @@ link_status_t link_status(void)
     const link_status_t copy = s_status;
     xSemaphoreGive(s_lock);
     return copy;
+}
+
+void link_select(uint32_t icao)
+{
+    atomic_store(&s_selected, icao);
+}
+
+uint32_t link_selected(void)
+{
+    return atomic_load(&s_selected);
+}
+
+void link_set_paused(bool paused)
+{
+    atomic_store(&s_paused, paused);
+}
+
+bool link_paused(void)
+{
+    return atomic_load(&s_paused);
+}
+
+void link_put_detail(uint32_t icao, const char *json, size_t length)
+{
+    if (json && length > LINK_DETAIL_MAX) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_detail.icao = icao;
+    s_detail.found = json != NULL;
+    if (json) {
+        memcpy(s_detail.json, json, length);
+        s_detail.json[length] = '\0';
+    }
+    s_detail_fresh = true;
+    xSemaphoreGive(s_lock);
+}
+
+bool link_take_detail(link_detail_t *detail)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const bool fresh = s_detail_fresh;
+    if (fresh) {
+        *detail = s_detail;
+        s_detail_fresh = false;
+    }
+    xSemaphoreGive(s_lock);
+    return fresh;
 }
