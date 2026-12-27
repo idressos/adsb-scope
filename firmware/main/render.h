@@ -24,6 +24,7 @@ typedef struct {
     uint32_t targets, total;
     uint32_t accepted, duplicates, out_of_order, malformed, gaps;
     uint32_t stack_spare;
+    uint32_t server_time_s;           // from the last frame; 0 if there was none
 } render_stats_t;
 
 esp_err_t render_start(const render_settings_t *settings);
@@ -31,6 +32,7 @@ void render_set_settings(const render_settings_t *settings);
 void render_set_range(int range_nm);
 void render_set_overlay(bool on);
 render_stats_t render_stats(void);
+void render_hang(void);  // stops the drawing task for good, to test the watchdog
 
 // A copy of the screen the way the user sees it, big-endian RGB565, `width` pixels to a row.
 // NULL on failure. Valid until the next call.

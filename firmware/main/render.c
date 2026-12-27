@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 #include "alert.h"
 #include "flat_json.h"
+#include "health.h"
 #include "icons.h"
 #include "input.h"
 #include "link.h"
@@ -32,6 +33,7 @@ static const char *TAG = "render";
 #define TILE       16  // a row of tiles fits one strip; both sides of the panel divide by it
 #define TILES_MAX  (BOARD_LCD_H / TILE)
 #define SAMPLES    256
+#define SHIFT_US   (4 * 60 * 1000000LL)  // how often the picture moves, against burn-in
 #define SETUP_PAGE_US (30 * 1000000LL)  // how long a refused config.json takes over the screen
 
 // Index 0 altitude unknown, 1 on ground, 2 to 15 low to high.
@@ -75,6 +77,7 @@ static uint32_t s_border_color;
 static bool s_ring_lit;
 static bool s_turned = true;          // the layout has to be made again
 static atomic_bool s_overlay;
+static atomic_bool s_hang;
 static atomic_bool s_screenshot_wanted;
 static SemaphoreHandle_t s_screenshot_done;
 static uint16_t *s_screenshot;
@@ -288,6 +291,34 @@ static bool wide(void)
     return orientation_is_wide(s_orientation);
 }
 
+// Every few minutes everything moves by two pixels, round and round, so that the rings and
+// fixed texts do not wear the same pixels for years.
+static int s_shift;
+
+static void shift_fields(field_t *fields, int count, int dx, int dy)
+{
+    for (int i = 0; i < count; i++) {
+        fields[i].x += dx;
+        fields[i].y += dy;
+    }
+}
+
+static void shift_screen(void)
+{
+    static const int8_t path[8][2] = {{0, 0}, {2, 0}, {2, 2}, {0, 2}, {-2, 2}, {-2, 0}, {-2, -2}, {0, -2}};
+    const int dx = path[s_shift % 8][0], dy = path[s_shift % 8][1];
+    s_view.cx += dx;
+    s_view.cy += dy;
+    shift_fields(&s_top, 1, dx, dy);
+    shift_fields(&s_clock, 1, dx, dy);
+    shift_fields(&s_range, 1, dx, dy);
+    shift_fields(&s_mode, 1, dx, dy);
+    shift_fields(&s_airspace, 1, dx, dy);
+    shift_fields(s_frequency, 2, dx, dy);
+    shift_fields(s_facts, FACTS, dx, dy);
+    shift_fields(s_rows, ROWS, dx, dy);
+}
+
 // Places everything for the current orientation. The caller then redraws the page.
 static void lay_out_screen(page_t page)
 {
@@ -330,6 +361,7 @@ static void lay_out_screen(page_t page)
     for (int i = 0; i < ROWS; i++) {
         s_rows[i] = (field_t) {.x = (int16_t)((ui_width() - 280) / 2), .y = (int16_t)(s_row_y + i * s_row_height), .w = 290, .font = &font_small};
     }
+    shift_screen();
 }
 
 static void set_field(field_t *f, uint32_t color, const char *text)
@@ -796,6 +828,7 @@ static void update_list(int64_t now)
 
 static void update_diagnostics(int64_t now, bool opened)
 {
+    const health_status_t health = health_status();
     static int64_t next;
     if (!opened && now < next) {
         return;
@@ -803,7 +836,6 @@ static void update_diagnostics(int64_t now, bool opened)
     next = now + 1000000;
     const render_stats_t stats = render_stats();
     const link_status_t link = link_status();
-    const input_status_t input = input_status();
     const int64_t up = now / 1000000;
     char text[80];
     int row = 0;
@@ -813,7 +845,7 @@ static void update_diagnostics(int64_t now, bool opened)
     ROW("firmware   %.15s", esp_app_get_description()->version);
     ROW("%.28s", board_revision_name());
     ROW("up         %dd %02d:%02d:%02d", (int)(up / 86400), (int)(up / 3600 % 24), (int)(up / 60 % 60), (int)(up % 60));
-    ROW("starts     %u", (unsigned)settings_boot_count());
+    ROW("starts %u, record %uh", (unsigned)settings_boot_count(), (unsigned)health.longest_uptime_h);
     ROW("last reset %d", (int)esp_reset_reason());
     ROW("memory     %uk, low %uk", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
         (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
@@ -825,7 +857,7 @@ static void update_diagnostics(int64_t now, bool opened)
     ROW("failed     %u", (unsigned)link.failures);
     ROW("reconnects %u", (unsigned)link.reconnects);
     ROW("bad frames %u, gaps %u", (unsigned)(s_core.malformed + s_core.out_of_order), (unsigned)s_core.gaps);
-    ROW("touch      %u errors", (unsigned)input.touch_errors);
+    ROW("crashes %u, restarts %u", (unsigned)health.crashes, (unsigned)health.restarts);
 #undef ROW
     _Static_assert(ROWS >= 15, "rows");
 }
@@ -1023,6 +1055,7 @@ static void publish_stats(uint32_t busy_permille, uint32_t late)
     s_stats.malformed = s_core.malformed;
     s_stats.gaps = s_core.gaps;
     s_stats.stack_spare = uxTaskGetStackHighWaterMark(NULL);
+    s_stats.server_time_s = s_core.have_frame ? s_core.header.server_time_s : 0;
     xSemaphoreGive(s_lock);
 }
 
@@ -1070,10 +1103,14 @@ static void render_task(void *arg)
     int64_t due = esp_timer_get_time();
     esp_task_wdt_add(NULL);
     s_active_us = due;
+    int64_t shift_at = due + SHIFT_US;
+    health_forbid_allocation();
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
         esp_task_wdt_reset();
+        while (atomic_load(&s_hang)) {
+        }
 
         bool changed = false;
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -1092,6 +1129,11 @@ static void render_task(void *arg)
             act(&event, page, now);
         }
         update_brightness(now, changed);
+        if (now >= shift_at) {
+            shift_at = now + SHIFT_US;
+            s_shift++;
+            s_turned = true;
+        }
         const bool configured = s_settings.config.wifi_ssid[0] && s_settings.config.server_host[0]
             && s_settings.config.transport == TRANSPORT_WIFI;
         const page_t wanted_page = configured && now >= setup_until ? s_chosen : PAGE_SETUP;
@@ -1202,6 +1244,11 @@ void render_set_settings(const render_settings_t *settings)
 void render_set_range(int range_nm)
 {
     atomic_store(&s_wanted_range, range_nm);
+}
+
+void render_hang(void)
+{
+    atomic_store(&s_hang, true);
 }
 
 void render_set_overlay(bool on)
