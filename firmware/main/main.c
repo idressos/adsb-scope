@@ -1,7 +1,8 @@
-// Phase 3: configurable over USB, with a status page. No network yet.
+// Starts everything, then looks after the settings and the USB console.
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "board.h"
 #include "console.h"
@@ -14,51 +15,24 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "settings.h"
-#include "ui.h"
+#include "link.h"
+#include "render.h"
+#include "wifi_link.h"
 
 static const char *TAG = "main";
 
 #define REPORT_PERIOD_US (60 * 1000000LL)
 
-static int field(int y, const char *label, const char *value)
+static render_settings_t snapshot(void)
 {
-    ui_text(UI_MARGIN, y, &font_small, UI_GREY, label);
-    ui_text(UI_MARGIN, y + 20, &font_body, UI_WHITE, value[0] ? value : "not set");
-    return y + 52;
-}
-
-static void draw_status(void)
-{
-    const config_t *config = settings_current();
-    char text[80];
-    ui_clear();
-    ui_text(94, 20, &font_title, UI_WHITE, "ADSB SCOPE");
-    snprintf(text, sizeof(text), "firmware %.12s", esp_app_get_description()->version);
-    ui_text(94, 56, &font_small, UI_GREY, text);
-
-    int y = 92;
-    if (settings_source() == SETTINGS_FROM_FILE) {
-        y = ui_text_wrapped(y, &font_body, UI_GREEN, "Settings OK", 1);
-    } else {
-        y = ui_text_wrapped(y, &font_body, UI_AMBER, "config.json has a problem:", 1);
-        y = ui_text_wrapped(y, &font_small, UI_WHITE, settings_error(), 4);
-        y = ui_text_wrapped(y, &font_small, UI_AMBER,
-                            settings_source() == SETTINGS_PREVIOUS ? "Using the previous settings." : "Using the defaults.", 1);
-    }
-    y += 12;
-
-    if (config->transport == TRANSPORT_WIFI) {
-        y = field(y, "Wi-Fi network", config->wifi_ssid);
-        snprintf(text, sizeof(text), config->server_host[0] ? "%.40s:%d" : "", config->server_host, (int)config->server_port);
-        y = field(y, "Server", text);
-    } else {
-        y = field(y, "Bluetooth name", config->ble_device_name);
-    }
-    ui_text_wrapped(BOARD_LCD_H - 88, &font_small, UI_GREY,
-                    drive_is_ours() ? "USB drive ejected. Replug to see it again."
-                                    : "Edit config.json on the USB drive, then eject the drive.", 3);
-    ui_show();
-    board_set_brightness((uint8_t)config->brightness);
+    // Compared with memcmp below, so padding has to be the same every time too.
+    render_settings_t s;
+    memset(&s, 0, sizeof(s));
+    memcpy(&s.config, settings_current(), sizeof(s.config));
+    s.source = settings_source();
+    s.drive_ours = drive_is_ours();
+    snprintf(s.error, sizeof(s.error), "%s", settings_error());
+    return s;
 }
 
 void app_main(void)
@@ -73,8 +47,10 @@ void app_main(void)
         settings_log("restarted after an abnormal reset, reason %d", (int)reason);
     }
     esp_err_t display = board_init();
+    link_init();
+    render_settings_t shown = snapshot();
     if (display == ESP_OK) {
-        display = ui_init();
+        display = render_start(&shown);
     }
     if (display != ESP_OK) {
         settings_log("display unavailable: %s", esp_err_to_name(display));
@@ -84,23 +60,28 @@ void app_main(void)
         settings_log("USB unavailable: %s", esp_err_to_name(usb));
     }
 
+    if (settings_current()->transport == TRANSPORT_WIFI) {
+        wifi_link_configure(settings_current());
+    }
+
     int64_t next_report = 0;
-    bool redraw = true;
-    bool ours = drive_is_ours();
     for (;;) {
-        if (redraw && display == ESP_OK) {
-            draw_status();
-        }
-        redraw = console_poll(100);
+        console_poll(100);
         if (drive_was_released()) {
             if (!settings_reload()) {
                 drive_offer();  // so that the mistake can be fixed
             }
-            redraw = true;
         }
-        if (ours != drive_is_ours()) {
-            ours = !ours;
-            redraw = true;
+        const render_settings_t latest = snapshot();
+        if (memcmp(&latest, &shown, sizeof(shown)) != 0) {
+            // TODO(BLE phase): a change of transport needs a restart.
+            if (memcmp(&latest.config, &shown.config, sizeof(shown.config)) != 0 && latest.config.transport == TRANSPORT_WIFI) {
+                wifi_link_configure(&latest.config);
+            }
+            shown = latest;
+            if (display == ESP_OK) {
+                render_set_settings(&shown);
+            }
         }
         const int64_t now = esp_timer_get_time();
         if (now >= next_report) {
