@@ -145,8 +145,8 @@ static void input_task(void *arg)
 {
     static button_state_t button;
     TickType_t wake = xTaskGetTickCount();
+    esp_task_wdt_add(NULL);  // allocates, so before the next line
     health_watch_task(false);
-    esp_task_wdt_add(NULL);
     for (int n = 0;; n++) {
         const int64_t now = esp_timer_get_time();
         esp_task_wdt_reset();
