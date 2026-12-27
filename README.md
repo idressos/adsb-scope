@@ -3,8 +3,25 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: Phase 4. The board shows live aircraft over Wi-Fi. Touch, aircraft details, alerts and
-Bluetooth mode are still to come.
+Status: Phase 5. The board shows live aircraft over Wi-Fi, with touch and aircraft details.
+Alerts, airspace frequencies and Bluetooth mode are still to come.
+
+## Using it
+
+| Do this | To |
+|---|---|
+| Tap an aircraft | select it and see its details |
+| Tap empty space | clear the selection |
+| Drag up or down | step through the aircraft in order of distance |
+| Swipe left or right | zoom out or in: 5, 10, 20, 40, 80, 160 NM |
+| Press BOOT | switch between scope and list; tap a row to go to that aircraft |
+| Hold BOOT | diagnostics |
+| Lay it face down | screen off, and no more requests until it is turned over |
+
+Colour is altitude, from orange (low) to purple (high). The thin line shows where an aircraft will
+be in a minute. The bottom lines read: flight, registration, type; airline, route, squawk;
+altitude, climb or descent in feet a minute, ground speed, distance and bearing. After
+`idle_dim_s` without a touch or movement the screen dims; the next touch only wakes it.
 
 ## Run the server
 
@@ -48,6 +65,7 @@ To see what the board is doing:
     scripts/configure.py stats               # link state, drawing times, counters
     scripts/configure.py range 20            # zoom, until the next restart
     scripts/configure.py screenshot out.png
+    scripts/configure.py input tap 100 200   # act as if touched; see help in the console
 
 ## Set up the board
 
