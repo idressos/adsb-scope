@@ -3,7 +3,8 @@
 
   configure.py set wifi.ssid=Home wifi.password=- server.host=192.168.1.10
   configure.py get [name]
-  configure.py status | reload | drive | reboot | logs | console
+  configure.py status | stats | range 20 | screenshot out.png
+  configure.py reload | drive | reboot | logs | console
 
 "set" also saves. A value of "-" is asked for instead, so that a password stays out of the
 shell history. The board is found by its USB ID; use --port to choose between several.
@@ -109,6 +110,30 @@ def stream_logs(board):
         board.serial.write(b"logs off\n")
 
 
+def screenshot(board, path):
+    try:
+        from PIL import Image
+    except ImportError as err:
+        raise BoardError("screenshot needs Pillow (Ubuntu: sudo apt install python3-pil)") from err
+    board.serial.write(b"screenshot\n")
+    deadline = time.monotonic() + 15
+    line = board.read_line(deadline)
+    if not line.startswith("size: "):
+        raise BoardError(line)
+    width, height = map(int, line.split()[1:])
+    while len(board.pending) < width * height * 2:
+        if time.monotonic() > deadline:
+            raise BoardError("the screenshot was cut short")
+        board.pending += board.serial.read(max(1, board.serial.in_waiting))
+    data = board.pending[:width * height * 2]
+    rgb = bytearray()
+    for i in range(0, len(data), 2):
+        v = data[i] << 8 | data[i + 1]
+        rgb += bytes(((v >> 11) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31))
+    Image.frombytes("RGB", (width, height), bytes(rgb)).save(path)
+    print(f"saved {path}")
+
+
 def console(board):
     print("Type help for commands, Ctrl-D to leave.", file=sys.stderr)
     while True:
@@ -127,7 +152,7 @@ def console(board):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port")
-    parser.add_argument("action", choices=["get", "set", "status", "reload", "drive", "reboot", "logs", "console", "bootloader"])
+    parser.add_argument("action", choices=["get", "set", "status", "stats", "range", "screenshot", "reload", "drive", "reboot", "logs", "console", "bootloader"])
     parser.add_argument("values", nargs="*", metavar="name[=value]")
     args = parser.parse_args()
     if args.action == "bootloader":
@@ -152,6 +177,10 @@ def main():
     elif args.action == "get":
         for name in args.values or [None]:
             print("\n".join(board.command(f"get {name}" if name else "get")))
+    elif args.action == "screenshot":
+        screenshot(board, args.values[0] if args.values else "screenshot.png")
+    elif args.action == "range":
+        board.command(f"range {' '.join(args.values)}")
     elif args.action == "logs":
         stream_logs(board)
     elif args.action == "console":

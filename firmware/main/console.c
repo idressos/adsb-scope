@@ -17,6 +17,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "link.h"
+#include "render.h"
 #include "settings.h"
 #include "soc/rtc_cntl_reg.h"
 #include "tinyusb.h"
@@ -131,6 +133,44 @@ static void show_status(void)
     reply("heap_internal_min: %u", (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
 }
 
+static void show_stats(void)
+{
+    static const char *const states[] = {"not set up", "joining", "join failed", "no server", "up"};
+    const render_stats_t r = render_stats();
+    const link_status_t link = link_status();
+    reply("link: %s", states[link.state]);
+    reply("link_detail: %s", link.detail);
+    reply("reconnects: %lu", (unsigned long)link.reconnects);
+    reply("polls: %lu", (unsigned long)link.polls);
+    reply("poll_failures: %lu", (unsigned long)link.failures);
+    reply("targets: %lu", (unsigned long)r.targets);
+    reply("total: %lu", (unsigned long)r.total);
+    reply("frames_drawn: %lu", (unsigned long)r.drawn);
+    reply("frames_skipped: %lu", (unsigned long)r.skipped);
+    reply("frames_late: %lu", (unsigned long)r.late);
+    reply("draw_p50_us: %lu", (unsigned long)r.p50_us);
+    reply("draw_p99_us: %lu", (unsigned long)r.p99_us);
+    reply("draw_max_us: %lu", (unsigned long)r.max_us);
+    reply("busy_permille: %lu", (unsigned long)r.busy_permille);
+    reply("accepted: %lu", (unsigned long)r.accepted);
+    reply("duplicates: %lu", (unsigned long)r.duplicates);
+    reply("out_of_order: %lu", (unsigned long)r.out_of_order);
+    reply("malformed: %lu", (unsigned long)r.malformed);
+    reply("gaps: %lu", (unsigned long)r.gaps);
+    reply("render_stack_spare: %lu", (unsigned long)r.stack_spare);
+}
+
+static bool set_range(const char *text)
+{
+    config_t trial = *settings_current();
+    char err[CONFIG_ERR_MAX];
+    if (!config_set(&trial, "display.default_range_nm", text, err)) {
+        return false;
+    }
+    render_set_range(trial.default_range_nm);
+    return true;
+}
+
 static void run(char *line)
 {
     char err[CONFIG_ERR_MAX];
@@ -178,6 +218,25 @@ static void run(char *line)
         }
     } else if (strcmp(line, "drive") == 0) {
         drive_offer();
+    } else if (strcmp(line, "stats") == 0) {
+        show_stats();
+    } else if (strcmp(line, "range") == 0 && argument) {
+        if (!set_range(argument)) {
+            reply("ERROR: range must be 5, 10, 20, 40, 80 or 160");
+            return;
+        }
+    } else if (strcmp(line, "overlay") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
+        render_set_overlay(argument[1] == 'n');
+    } else if (strcmp(line, "screenshot") == 0) {
+        const uint16_t *pixels = render_screenshot();
+        if (!pixels) {
+            reply("ERROR: the screen is not running");
+            return;
+        }
+        reply("size: %d %d", BOARD_LCD_W, BOARD_LCD_H);
+        for (int y = 0; y < BOARD_LCD_H; y++) {
+            send((const char *)(pixels + y * BOARD_LCD_W), BOARD_LCD_W * sizeof(uint16_t));
+        }
     } else if (strcmp(line, "status") == 0) {
         show_status();
     } else if (strcmp(line, "logs") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
@@ -192,6 +251,9 @@ static void run(char *line)
         reply("save                write config.json and apply");
         reply("reload              read config.json again, dropping unsaved changes");
         reply("drive               show the USB drive again after ejecting it");
+        reply("stats               drawing times and link counters");
+        reply("range <nm>          zoom until the next restart");
+        reply("overlay on, overlay off, screenshot");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {
         reply("ERROR: unknown command, try help");
