@@ -28,7 +28,11 @@ const char *board_revision_name(void);
 // 0x00 to 0xFF.
 esp_err_t board_set_brightness(uint8_t level);
 
-// Sends a rectangle of pixels and blocks until it is on the panel. `stride` is the width of
-// the source image in pixels. x, y, w and h must be even: both panel controllers address
-// pixels in pairs.
-esp_err_t board_draw(int x, int y, int w, int h, const uint16_t *pixels, int stride);
+#define BOARD_STRIP_ROWS 16
+
+// Drawing: get a strip, fill it with w x h pixels (h up to BOARD_STRIP_ROWS), push it. The
+// push returns while the panel is still reading, and the next strip is a different buffer,
+// so one can be filled while the other is sent. x, y, w and h must be even: both panel
+// controllers address pixels in pairs.
+uint16_t *board_strip(void);
+esp_err_t board_push(int x, int y, int w, int h);
