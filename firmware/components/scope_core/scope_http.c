@@ -111,12 +111,13 @@ typedef enum { ANSWERED, NO_ANSWER, BROKEN } exchange_t;
 
 // NO_ANSWER means not one byte came back, which on a kept connection usually means that the
 // server had closed it.
-static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, int *status)
+static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, const char *path, bool use_etag, int *status)
 {
-    char request[420];
+    char request[460];
+    const bool ask = use_etag && http->etag[0];
     const int length = snprintf(request, sizeof(request),
-        "GET /scope.bin HTTP/1.1\r\nHost: %s:%u\r\n%s%s%s\r\n", host, port,
-        http->etag[0] ? "If-None-Match: " : "", http->etag, http->etag[0] ? "\r\n" : "");
+        "GET %s HTTP/1.1\r\nHost: %s:%u\r\n%s%s%s\r\n", path, host, port,
+        ask ? "If-None-Match: " : "", ask ? http->etag : "", ask ? "\r\n" : "");
     if (length >= (int)sizeof(request) || send(http->socket, request, length, MSG_NOSIGNAL) != length) {
         http->error = "connection lost";
         return NO_ANSWER;
@@ -149,11 +150,11 @@ static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, 
     char value[48];
     header_value(http->headers, "Content-Length", value, sizeof(value));
     const size_t expected = *status == 304 ? 0 : strtoul(value, NULL, 10);
-    if (*status == 200 && (value[0] == '\0' || expected > sizeof(http->body))) {
+    if ((*status == 200 || *status == 404) && (value[0] == '\0' || expected >= sizeof(http->body))) {
         http->error = "not a scope server";
         return BROKEN;
     }
-    if (*status != 200 && *status != 304) {
+    if (*status != 200 && *status != 304 && *status != 404) {
         http->error = "server error";
         return BROKEN;
     }
@@ -171,7 +172,8 @@ static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, 
         received += n;
     }
     http->body_length = received;
-    if (*status == 200) {
+    http->body[received] = 0;
+    if (*status == 200 && use_etag) {
         header_value(http->headers, "ETag", http->etag, sizeof(http->etag));
     }
     header_value(http->headers, "Connection", value, sizeof(value));
@@ -181,7 +183,7 @@ static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, 
     return ANSWERED;
 }
 
-scope_http_result_t scope_http_fetch(scope_http_t *http, const char *host, uint16_t port)
+scope_http_result_t scope_http_fetch(scope_http_t *http, const char *host, uint16_t port, const char *path, bool use_etag)
 {
     http->error = NULL;
     http->new_link = false;
@@ -195,9 +197,9 @@ scope_http_result_t scope_http_fetch(scope_http_t *http, const char *host, uint1
             }
         }
         int status = 0;
-        const exchange_t result = exchange(http, host, port, &status);
+        const exchange_t result = exchange(http, host, port, path, use_etag, &status);
         if (result == ANSWERED) {
-            return status == 304 ? SCOPE_HTTP_UNCHANGED : SCOPE_HTTP_FRAME;
+            return status == 304 ? SCOPE_HTTP_UNCHANGED : status == 404 ? SCOPE_HTTP_NOT_FOUND : SCOPE_HTTP_BODY;
         }
         http->etag[0] = '\0';
         scope_http_close(http);

@@ -18,8 +18,9 @@ export function createHttpServer({ state, demand, health }) {
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://scope');
     const json = (status, body) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(`${JSON.stringify(body, null, 2)}\n`);
+      const text = `${JSON.stringify(body, null, 2)}\n`;
+      res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text), 'cache-control': 'no-store' });
+      res.end(text);
     };
     if (req.method !== 'GET') return json(405, { error: 'GET only' });
     if (pathname === '/health') return json(200, health());
