@@ -32,6 +32,6 @@ void render_set_range(int range_nm);
 void render_set_overlay(bool on);
 render_stats_t render_stats(void);
 
-// A copy of the screen, BOARD_LCD_W x BOARD_LCD_H, big-endian RGB565. NULL on failure. Valid
-// until the next call.
-const uint16_t *render_screenshot(void);
+// A copy of the screen the way the user sees it, big-endian RGB565, `width` pixels to a row.
+// NULL on failure. Valid until the next call.
+const uint16_t *render_screenshot(int *width);

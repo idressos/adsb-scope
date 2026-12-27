@@ -20,41 +20,36 @@
 #include "icons.h"
 #include "input.h"
 #include "link.h"
+#include "orientation.h"
 #include "scope_core.h"
 #include "ui.h"
 
 static const char *TAG = "render";
 
 #define FRAME_US   33333
-#define TILE       16  // also BOARD_STRIP_ROWS: one row of tiles is one strip
-#define TILES_X    (BOARD_LCD_W / TILE)
-#define TILES_Y    (BOARD_LCD_H / TILE)
+#define TILE       16  // a row of tiles fits one strip; both sides of the panel divide by it
+#define TILES_MAX  (BOARD_LCD_H / TILE)
 #define SAMPLES    256
 #define SETUP_PAGE_US (30 * 1000000LL)  // how long a refused config.json takes over the screen
-
-#define CX     184
-#define CY     200
-#define RADIUS 168
 
 // Index 0 altitude unknown, 1 on ground, 2 to 15 low to high.
 static const uint32_t palette[16] = {
     0xB0B8C0, 0x9A8468, 0xFF6A3C, 0xFF8A2E, 0xFFAA28, 0xFFC928, 0xF4E23A, 0xC2EA3E,
     0x86E84A, 0x4CE070, 0x34DCA4, 0x30D4D8, 0x38B6FF, 0x5E98FF, 0x8E84FF, 0xC47CFF,
 };
-static const int16_t ranges[] = {5, 10, 20, 40, 80, 160};
-#define RANGE_COUNT 6
-
 #define TAP_REACH 20
 #define COLOR_ALERT 0xFF3838
 #define COLOR_RING  0x1E4A44
 #define COLOR_TICK  0x3C7A70
 
 static scope_core_t s_core;
-static scope_view_t s_view = {.cx = CX, .cy = CY, .radius = RADIUS, .range_nm = 40};
+static scope_view_t s_view = {.range_nm = 40};
+static int32_t s_precise_range = 40 << 16;  // see scope_zoom
+static orientation_t s_orientation;
 static scope_item_t s_items[2][SCOPE_PROTO_MAX_TARGETS];
 static int s_item_count[2];
 static int s_shown;  // which of the two is on the panel
-static uint32_t s_dirty[TILES_Y];
+static uint32_t s_dirty[TILES_MAX];
 
 static SemaphoreHandle_t s_lock;  // guards the three below
 static render_settings_t s_new_settings;
@@ -62,16 +57,18 @@ static bool s_settings_changed;
 static render_stats_t s_stats;
 
 static render_settings_t s_settings;
-static atomic_int s_wanted_range;
+static atomic_int s_wanted_range;  // from the console; 0 when there is nothing to do
 
 typedef enum { PAGE_NONE, PAGE_SETUP, PAGE_SCOPE, PAGE_LIST, PAGE_DIAGNOSTICS } page_t;
 static page_t s_chosen = PAGE_SCOPE;  // what the button last asked for
 static int64_t s_active_us;           // when the user last did something
 static bool s_dimmed, s_blank;
+static bool s_turned = true;          // the layout has to be made again
 static atomic_bool s_overlay;
 static atomic_bool s_screenshot_wanted;
 static SemaphoreHandle_t s_screenshot_done;
 static uint16_t *s_screenshot;
+static int s_screenshot_width;
 
 static uint16_t s_samples[SAMPLES];  // drawing time in units of 4 us
 static uint32_t s_sample_count;
@@ -80,8 +77,8 @@ static void mark(int x1, int y1, int x2, int y2)
 {
     x1 = x1 < 0 ? 0 : x1;
     y1 = y1 < 0 ? 0 : y1;
-    x2 = x2 > BOARD_LCD_W ? BOARD_LCD_W : x2;
-    y2 = y2 > BOARD_LCD_H ? BOARD_LCD_H : y2;
+    x2 = x2 > ui_width() ? ui_width() : x2;
+    y2 = y2 > ui_height() ? ui_height() : y2;
     if (x1 >= x2 || y1 >= y2) {
         return;
     }
@@ -167,9 +164,10 @@ static void draw_ring(const strip_t *s, const scope_item_t *item)
 // what keeps one from erasing part of a neighbour.
 static void compose(const strip_t *s, const scope_item_t *items, int count)
 {
-    const uint16_t *under = ui_canvas() + s->y * BOARD_LCD_W + s->x;
+    const int width = ui_width();
+    const uint16_t *under = ui_canvas() + s->y * width + s->x;
     for (int row = 0; row < s->h; row++) {
-        memcpy(s->pixels + row * s->w, under + row * BOARD_LCD_W, s->w * sizeof(uint16_t));
+        memcpy(s->pixels + row * s->w, under + row * width, s->w * sizeof(uint16_t));
     }
     for (int i = 0; i < count; i++) {
         const scope_item_t *item = &items[i];
@@ -199,17 +197,24 @@ static void compose(const strip_t *s, const scope_item_t *items, int count)
 
 static bool flush(const scope_item_t *items, int count)
 {
+    static uint16_t upright[BOARD_STRIP_PIXELS];
     bool any = false;
-    for (int row = 0; row < TILES_Y; row++) {
+    for (int row = 0; row < ui_height() / TILE; row++) {
         uint32_t bits = s_dirty[row];
         s_dirty[row] = 0;
         while (bits) {
             const int first = __builtin_ctz(bits);
             const int length = __builtin_ctz(~(bits >> first));
             bits &= ~(((1u << length) - 1) << first);
-            const strip_t strip = {board_strip(), first * TILE, row * TILE, length * TILE, TILE};
+            int x = first * TILE, y = row * TILE, w = length * TILE, h = TILE;
+            uint16_t *out = board_strip();
+            const strip_t strip = {s_orientation == TOP_UP ? out : upright, x, y, w, h};
             compose(&strip, items, count);
-            board_push(strip.x, strip.y, strip.w, strip.h);
+            if (s_orientation != TOP_UP) {
+                orientation_turn_pixels(s_orientation, upright, w, h, out);
+                orientation_rect_to_panel(s_orientation, &x, &y, &w, &h);
+            }
+            board_push(x, y, w, h);
             any = true;
         }
     }
@@ -227,20 +232,58 @@ typedef struct {
     char text[40];
 } field_t;
 
-static field_t s_top = {.x = 54, .y = 6, .w = 260, .font = &font_small, .centered = true};
-static field_t s_range = {.x = 14, .y = 346, .w = 78, .font = &font_body};
-static field_t s_mode = {.x = 292, .y = 344, .w = 56, .font = &font_small};
-// Below the circle: what is wrong if anything is, or else the selected aircraft.
-static field_t s_strip[3] = {
-    {.x = 24, .y = 374, .w = 320, .font = &font_small, .centered = true},
-    {.x = 24, .y = 396, .w = 320, .font = &font_small, .centered = true},
-    {.x = 34, .y = 418, .w = 300, .font = &font_small, .centered = true},
-};
+// Upright, everything about the selected aircraft goes into three lines below the circle.
+// On its side, the circle moves right and the same facts become a column on the left.
+#define FACTS      10
 #define ROWS       15
-#define ROW_Y      40
-#define ROW_HEIGHT 26
+static field_t s_top, s_clock, s_range, s_mode;
+static field_t s_facts[FACTS];
 static field_t s_rows[ROWS];
 static uint32_t s_row_icao[ROWS];
+static int s_row_y, s_row_height;
+
+static bool wide(void)
+{
+    return orientation_is_wide(s_orientation);
+}
+
+// Places everything for the current orientation. The caller then redraws the page.
+static void lay_out_screen(page_t page)
+{
+    const int range = s_view.range_nm;
+    if (wide()) {
+        s_view = (scope_view_t) {.cx = 284, .cy = 184, .radius = 156, .label_left = 130, .label_right = 446};
+        s_top = (field_t) {.x = 24, .y = 34, .w = 100, .font = &font_small};
+        s_clock = (field_t) {.x = 24, .y = 12, .w = 100, .font = &font_small};
+        s_range = (field_t) {.x = 24, .y = 332, .w = 92, .font = &font_body};
+        s_mode = (field_t) {.x = 370, .y = 338, .w = 56, .font = &font_small};
+        for (int i = 0; i < FACTS; i++) {
+            s_facts[i] = (field_t) {.x = 14, .y = (int16_t)(70 + i * 25), .w = 110, .font = &font_small};
+        }
+        s_row_y = 38;
+        s_row_height = 21;
+        if (page != PAGE_SCOPE) {  // no circle to keep clear of
+            s_top = (field_t) {.x = 84, .y = 12, .w = 210, .font = &font_small};
+            s_clock = (field_t) {.x = 304, .y = 12, .w = 60, .font = &font_small};
+        }
+    } else {
+        s_view = (scope_view_t) {.cx = 184, .cy = 200, .radius = 168, .label_left = 2, .label_right = 366};
+        s_top = (field_t) {.x = 54, .y = 6, .w = 190, .font = &font_small};
+        s_clock = (field_t) {.x = 254, .y = 6, .w = 60, .font = &font_small};
+        s_range = (field_t) {.x = 14, .y = 346, .w = 92, .font = &font_body};
+        s_mode = (field_t) {.x = 292, .y = 344, .w = 56, .font = &font_small};
+        for (int i = 0; i < 3; i++) {
+            s_facts[i] = (field_t) {.x = (int16_t)(i < 2 ? 24 : 34), .y = (int16_t)(374 + i * 22), .w = (int16_t)(i < 2 ? 320 : 300),
+                                    .font = &font_small, .centered = true};
+        }
+        s_row_y = 40;
+        s_row_height = 26;
+    }
+    s_view.range_nm = (int16_t)range;
+    for (int i = 0; i < ROWS; i++) {
+        s_rows[i] = (field_t) {.x = (int16_t)((ui_width() - 280) / 2), .y = (int16_t)(s_row_y + i * s_row_height), .w = 290, .font = &font_small};
+    }
+}
 
 static void set_field(field_t *f, uint32_t color, const char *text)
 {
@@ -255,17 +298,6 @@ static void set_field(field_t *f, uint32_t color, const char *text)
     mark(f->x, f->y, f->x + f->w, f->y + f->font->height);
 }
 
-static void forget_fields(void)
-{
-    s_top.text[0] = s_range.text[0] = s_mode.text[0] = '\0';
-    for (int i = 0; i < 3; i++) {
-        s_strip[i].text[0] = '\0';
-    }
-    for (int i = 0; i < ROWS; i++) {
-        s_rows[i] = (field_t) {.x = 44, .y = (int16_t)(ROW_Y + i * ROW_HEIGHT), .w = 290, .font = &font_small};
-    }
-}
-
 static uint32_t shade(uint32_t color, float amount)
 {
     return UI_RGB((uint32_t)((color >> 16 & 0xFF) * amount), (uint32_t)((color >> 8 & 0xFF) * amount),
@@ -276,32 +308,33 @@ static uint32_t shade(uint32_t color, float amount)
 // floating point in the renderer.
 static void draw_rings(void)
 {
-    for (int dy = -RADIUS - 1; dy <= RADIUS + 1; dy++) {
-        for (int dx = -RADIUS - 1; dx <= RADIUS + 1; dx++) {
+    const int cx = s_view.cx, cy = s_view.cy, radius = s_view.radius;
+    for (int dy = -radius - 1; dy <= radius + 1; dy++) {
+        for (int dx = -radius - 1; dx <= radius + 1; dx++) {
             const float d = sqrtf((float)(dx * dx + dy * dy));
             float amount = 0;
             for (int ring = 1; ring <= 4; ring++) {
-                const float off = fabsf(d - RADIUS * ring / 4.0f);
+                const float off = fabsf(d - radius * ring / 4.0f);
                 amount = fmaxf(amount, 1.0f - off);
             }
             if (amount > 0) {
-                ui_pixel(CX + dx, CY + dy, shade(COLOR_RING, amount));
+                ui_pixel(cx + dx, cy + dy, shade(COLOR_RING, amount));
             }
         }
     }
     for (int degrees = 0; degrees < 360; degrees += 10) {
         const float a = degrees * (float)M_PI / 180;
-        for (int r = RADIUS - (degrees % 30 ? 5 : 10); r < RADIUS; r++) {
-            ui_pixel(CX + (int)lroundf(r * sinf(a)), CY - (int)lroundf(r * cosf(a)), COLOR_TICK);
+        for (int r = radius - (degrees % 30 ? 5 : 10); r < radius; r++) {
+            ui_pixel(cx + (int)lroundf(r * sinf(a)), cy - (int)lroundf(r * cosf(a)), COLOR_TICK);
         }
     }
-    ui_text(CX - 5, CY - RADIUS + 11, &font_small, COLOR_TICK, "N");
-    ui_text(CX - 5, CY + RADIUS - 31, &font_small, COLOR_TICK, "S");
-    ui_text(CX + RADIUS - 23, CY - 10, &font_small, COLOR_TICK, "E");
-    ui_text(CX - RADIUS + 13, CY - 10, &font_small, COLOR_TICK, "W");
+    ui_text(cx - 5, cy - radius + 11, &font_small, COLOR_TICK, "N");
+    ui_text(cx - 5, cy + radius - 31, &font_small, COLOR_TICK, "S");
+    ui_text(cx + radius - 23, cy - 10, &font_small, COLOR_TICK, "E");
+    ui_text(cx - radius + 13, cy - 10, &font_small, COLOR_TICK, "W");
     for (int i = -4; i <= 4; i++) {
-        ui_pixel(CX + i, CY, UI_WHITE);
-        ui_pixel(CX, CY + i, UI_WHITE);
+        ui_pixel(cx + i, cy, UI_WHITE);
+        ui_pixel(cx, cy + i, UI_WHITE);
     }
 }
 
@@ -316,9 +349,9 @@ static void draw_setup_page(void)
 {
     const config_t *config = &s_settings.config;
     char text[80];
-    ui_text(94, 20, &font_title, UI_WHITE, "ADSB SCOPE");
+    ui_text((ui_width() - 180) / 2, 20, &font_title, UI_WHITE, "ADSB SCOPE");
     snprintf(text, sizeof(text), "firmware %.12s", esp_app_get_description()->version);
-    ui_text(94, 56, &font_small, UI_GREY, text);
+    ui_text((ui_width() - 180) / 2, 56, &font_small, UI_GREY, text);
     int y = 92;
     if (s_settings.source == SETTINGS_FROM_FILE) {
         y = ui_text_wrapped(y, &font_body, UI_GREEN, "Settings OK", 1);
@@ -329,14 +362,16 @@ static void draw_setup_page(void)
                             ? "Using the previous settings." : "Using the defaults.", 1);
     }
     y += 12;
-    if (config->transport == TRANSPORT_WIFI) {
+    if (wide() && s_settings.source != SETTINGS_FROM_FILE) {
+        // No room for both, and the problem matters more.
+    } else if (config->transport == TRANSPORT_WIFI) {
         y = labelled(y, "Wi-Fi network", config->wifi_ssid);
         snprintf(text, sizeof(text), config->server_host[0] ? "%.40s:%d" : "", config->server_host, (int)config->server_port);
         labelled(y, "Server", text);
     } else {
         labelled(y, "Bluetooth name", config->ble_device_name);
     }
-    ui_text_wrapped(BOARD_LCD_H - 88, &font_small, UI_GREY, s_settings.drive_ours
+    ui_text_wrapped(ui_height() - 88, &font_small, UI_GREY, s_settings.drive_ours
                     ? "USB drive ejected. Replug to see it again."
                     : "Edit config.json on the USB drive, then eject the drive.", 3);
 }
@@ -409,88 +444,198 @@ static void altitude_text(char *out, size_t size, const scope_target_t *r)
     }
 }
 
-static void show_selected(const scope_track_t *track, int64_t now)
+typedef struct {
+    char name[9], registration[12], type[8];
+    char who[40];             // airline, or the model if it is not an airline flight
+    char squawk[8], altitude[8], climb[12], speed[12], distance[12], bearing[8];
+} facts_t;
+
+static void collect_facts(const scope_target_t *r, facts_t *f)
 {
-    const scope_target_t *r = &track->record;
-    char line[96] = "", word[48];
+    memset(f, 0, sizeof(*f));
     // The frame already names the aircraft; the details follow a moment later.
-    add_word(line, sizeof(line), unpad(word, r->callsign, 8));
-    add_word(line, sizeof(line), s_detail.registration[0] ? s_detail.registration : unpad(word, r->registration, 8));
-    add_word(line, sizeof(line), s_detail.type[0] ? s_detail.type : unpad(word, r->type, 4));
-    set_field(&s_strip[0], UI_WHITE, line[0] ? line : "no name received");
-
-    line[0] = '\0';
-    snprintf(word, sizeof(word), "%.*s", s_detail.route[0] ? 16 : 24, s_detail.airline[0] ? s_detail.airline : s_detail.type_name);
-    add_word(line, sizeof(line), word);
-    add_word(line, sizeof(line), s_detail.route);
-    if (r->squawk != SCOPE_SQUAWK_UNKNOWN) {
-        snprintf(word, sizeof(word), strlen(line) <= 19 ? "squawk %04u" : "%04u", r->squawk);
-        add_word(line, sizeof(line), word);
+    unpad(f->name, r->callsign, 8);
+    unpad(f->registration, r->registration, 8);
+    unpad(f->type, r->type, 4);
+    if (s_detail.registration[0]) {
+        strcpy(f->registration, s_detail.registration);
     }
-    set_field(&s_strip[1], UI_GREY, line);
-
-    altitude_text(line, sizeof(line), r);
+    if (s_detail.type[0]) {
+        strcpy(f->type, s_detail.type);
+    }
+    strcpy(f->who, s_detail.airline[0] ? s_detail.airline : s_detail.type_name);
+    if (r->squawk != SCOPE_SQUAWK_UNKNOWN) {
+        snprintf(f->squawk, sizeof(f->squawk), "%04u", r->squawk);
+    }
+    altitude_text(f->altitude, sizeof(f->altitude), r);
     if (r->vrate_fpm != SCOPE_VRATE_UNKNOWN && abs(r->vrate_fpm) >= 100) {
-        const size_t length = strlen(line);
-        snprintf(line + length, sizeof(line) - length, " %s%d", r->vrate_fpm > 0 ? "↑" : "↓", abs(r->vrate_fpm));
+        snprintf(f->climb, sizeof(f->climb), "%s%d", r->vrate_fpm > 0 ? "↑" : "↓", abs(r->vrate_fpm));
     }
     if (s_detail.speed[0]) {
-        snprintf(word, sizeof(word), "%.6skt", s_detail.speed);
-        strcat(strcat(line, " "), word);
+        snprintf(f->speed, sizeof(f->speed), "%.7skt", s_detail.speed);
     }
     if (s_detail.distance[0]) {
-        snprintf(word, sizeof(word), "%.7sNM %.4s°", s_detail.distance, s_detail.bearing);
-        strcat(strcat(line, " "), word);
+        snprintf(f->distance, sizeof(f->distance), "%.7sNM", s_detail.distance);
+        snprintf(f->bearing, sizeof(f->bearing), "%.4s°", s_detail.bearing);
     }
-    set_field(&s_strip[2], palette[r->palette & 15], line);
 }
 
-static void update_strip(int64_t now)
+static void show_lines(const facts_t *f, uint32_t color)
+{
+    char line[96] = "", word[48];
+    add_word(line, sizeof(line), f->name);
+    add_word(line, sizeof(line), f->registration);
+    add_word(line, sizeof(line), f->type);
+    set_field(&s_facts[0], UI_WHITE, line[0] ? line : "no name received");
+
+    line[0] = '\0';
+    // Drop whole words from a long name until the rest fits beside it.
+    const int room = 32 - 6 - (s_detail.route[0] ? (int)strlen(s_detail.route) + 2 : 0);
+    snprintf(word, sizeof(word), "%s", f->who);
+    while ((int)strlen(word) > room) {
+        char *space = strrchr(word, ' ');
+        *(space ? space : word + (room > 0 ? room : 0)) = '\0';
+    }
+    add_word(line, sizeof(line), word);
+    add_word(line, sizeof(line), s_detail.route);
+    if (f->squawk[0]) {
+        snprintf(word, sizeof(word), strlen(line) <= 19 ? "squawk %.4s" : "%.4s", f->squawk);
+        add_word(line, sizeof(line), word);
+    }
+    set_field(&s_facts[1], UI_GREY, line);
+
+    snprintf(line, sizeof(line), "%s", f->altitude);
+    const char *const rest[] = {f->climb, f->speed, f->distance, f->bearing};
+    for (int i = 0; i < 4; i++) {
+        if (rest[i][0]) {
+            const size_t length = strlen(line);
+            snprintf(line + length, sizeof(line) - length, " %s", rest[i]);
+        }
+    }
+    set_field(&s_facts[2], color, line);
+}
+
+// One line of the column: 11 characters. Returns what did not fit, broken at a space if
+// there is one.
+static const char *column_line(char out[12], const char *text)
+{
+    int length = (int)strlen(text), next;
+    if (length <= 11) {
+        next = length;
+    } else {
+        length = 11;
+        while (length > 0 && text[length] != ' ') {
+            length--;
+        }
+        next = length ? length + 1 : 11;
+        length = length ? length : 11;
+    }
+    memcpy(out, text, length);
+    out[length] = '\0';
+    return text + next;
+}
+
+static void show_column(const facts_t *f, uint32_t color)
+{
+    char who[2][12], line[32];
+    const char *rest = column_line(who[0], f->who);
+    column_line(who[1], rest);
+    int row = 0;
+    set_field(&s_facts[row++], UI_WHITE, f->name[0] ? f->name : "no name");
+    set_field(&s_facts[row++], UI_WHITE, f->registration);
+    set_field(&s_facts[row++], UI_WHITE, f->type);
+    set_field(&s_facts[row++], UI_GREY, who[0]);
+    set_field(&s_facts[row++], UI_GREY, who[1]);
+    set_field(&s_facts[row++], UI_GREY, s_detail.route);
+    snprintf(line, sizeof(line), f->squawk[0] ? "sq %s" : "", f->squawk);
+    set_field(&s_facts[row++], UI_GREY, line);
+    snprintf(line, sizeof(line), "%s %s", f->altitude, f->climb);
+    set_field(&s_facts[row++], color, line);
+    set_field(&s_facts[row++], color, f->speed);
+    snprintf(line, sizeof(line), "%s %s", f->distance, f->bearing);
+    set_field(&s_facts[row++], color, line);
+}
+
+static void show_message(const char *text)
+{
+    if (!wide()) {
+        set_field(&s_facts[0], UI_AMBER, text);
+        set_field(&s_facts[1], UI_GREY, "");
+        set_field(&s_facts[2], UI_GREY, "");
+        return;
+    }
+    for (int i = 0; i < FACTS; i++) {
+        char line[12];
+        text = column_line(line, text);
+        set_field(&s_facts[i], UI_AMBER, line);
+    }
+}
+
+static void show_overlay(const link_status_t *link, int64_t now)
+{
+    static int64_t next;
+    static char text[6][16];
+    if (now >= next) {
+        next = now + 1000000;
+        const render_stats_t stats = render_stats();
+        snprintf(text[0], sizeof(text[0]), "p50 %.1f", stats.p50_us / 1000.0);
+        snprintf(text[1], sizeof(text[1]), "p99 %.1f", stats.p99_us / 1000.0);
+        snprintf(text[2], sizeof(text[2]), "cpu %u%%", (unsigned)(stats.busy_permille + 5) / 10);
+        snprintf(text[3], sizeof(text[3]), "late %u", (unsigned)stats.late);
+        snprintf(text[4], sizeof(text[4]), "heap %uk", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+        snprintf(text[5], sizeof(text[5]), "lost %u+%u", (unsigned)s_core.gaps, (unsigned)link->reconnects);
+    }
+    if (wide()) {
+        for (int i = 0; i < 6; i++) {
+            set_field(&s_facts[FACTS - 6 + i], UI_GREY, text[i]);
+        }
+        return;
+    }
+    char line[100];
+    for (int i = 0; i < 2; i++) {
+        snprintf(line, sizeof(line), "%s %s %s", text[3 * i], text[3 * i + 1], text[3 * i + 2]);
+        set_field(&s_facts[1 + i], UI_GREY, line);
+    }
+}
+
+static void update_facts(int64_t now)
 {
     const link_status_t link = link_status();
     const bool stale = s_core.have_frame && s_core.header.flags & SCOPE_HDR_FEED_STALE;
     const scope_track_t *track = s_core.selected ? scope_find(&s_core, s_core.selected) : NULL;
-    if (link.state != LINK_UP || stale) {
-        set_field(&s_strip[0], UI_AMBER, link.state != LINK_UP ? link.detail : "Waiting for aircraft");
-        set_field(&s_strip[1], UI_GREY, "");
-        set_field(&s_strip[2], UI_GREY, "");
+    if (link.state != LINK_UP) {
+        show_message(link.detail);
+    } else if (stale) {
+        show_message("Waiting for aircraft");
     } else if (track) {
-        show_selected(track, now);
+        facts_t facts;
+        collect_facts(&track->record, &facts);
+        (wide() ? show_column : show_lines)(&facts, palette[track->record.palette & 15]);
     } else {
-        for (int i = 0; i < 3; i++) {
-            set_field(&s_strip[i], UI_GREY, "");
-        }
+        show_message("");
     }
-
-    static int64_t next;
-    static char debug[2][64];
     if (atomic_load(&s_overlay)) {
-        if (now >= next) {
-            next = now + 1000000;
-            const render_stats_t stats = render_stats();
-            snprintf(debug[0], sizeof(debug[0]), "p50 %.1f p99 %.1f cpu %u%% late %u", stats.p50_us / 1000.0, stats.p99_us / 1000.0,
-                     (unsigned)(stats.busy_permille + 5) / 10, (unsigned)stats.late);
-            snprintf(debug[1], sizeof(debug[1]), "heap %uk gaps %u reconn %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024,
-                     (unsigned)s_core.gaps, (unsigned)link.reconnects);
-        }
-        set_field(&s_strip[1], UI_GREY, debug[0]);
-        set_field(&s_strip[2], UI_GREY, debug[1]);
+        show_overlay(&link, now);
     }
 }
 
 static void update_top(page_t page, int64_t now)
 {
     const scope_header_t *h = &s_core.header;
-    char text[80] = "";
+    char text[40] = "", clock[16] = "";
     if (s_core.have_frame) {
         const int64_t local = h->server_time_s + (now - s_core.accepted_us) / 1000000 + h->utc_offset_min * 60;
         const int minute = (int)(local / 60 % 1440);
-        char count[24];
-        snprintf(count, sizeof(count), page == PAGE_SCOPE || h->total > h->count ? "%d of %u" : "%d",
-                 page == PAGE_SCOPE ? s_item_count[s_shown] : h->count, h->total);
-        snprintf(text, sizeof(text), "%s aircraft  %02d:%02d%s", count, minute / 60, minute % 60, h->utc_offset_min ? "" : "Z");
+        snprintf(clock, sizeof(clock), "%02d:%02d%s", minute / 60, minute % 60, h->utc_offset_min ? "" : "Z");
+        const char *what = page == PAGE_SCOPE && wide() ? "" : " aircraft";
+        if (page == PAGE_SCOPE || h->total > h->count) {
+            snprintf(text, sizeof(text), "%d of %u%s", page == PAGE_SCOPE ? s_item_count[s_shown] : h->count, h->total, what);
+        } else {
+            snprintf(text, sizeof(text), "%u%s", h->count, what);
+        }
     }
     set_field(&s_top, UI_GREY, text);
+    set_field(&s_clock, UI_GREY, clock);
 }
 
 static void update_scope(int64_t now)
@@ -500,7 +645,7 @@ static void update_scope(int64_t now)
     snprintf(text, sizeof(text), "%d NM", s_view.range_nm);
     set_field(&s_range, UI_WHITE, text);
     set_field(&s_mode, link_status().state == LINK_UP ? UI_GREEN : UI_AMBER, "Wi-Fi");
-    update_strip(now);
+    update_facts(now);
 }
 
 static void update_list(int64_t now)
@@ -552,6 +697,7 @@ static void update_diagnostics(int64_t now, bool opened)
     int row = 0;
 #define ROW(...) do { snprintf(text, sizeof(text), __VA_ARGS__); set_field(&s_rows[row++], UI_WHITE, text); } while (0)
     set_field(&s_top, UI_GREY, "Diagnostics");
+    set_field(&s_clock, UI_GREY, "");
     ROW("firmware   %.15s", esp_app_get_description()->version);
     ROW("%.28s", board_revision_name());
     ROW("up         %dd %02d:%02d:%02d", (int)(up / 86400), (int)(up / 3600 % 24), (int)(up / 60 % 60), (int)(up % 60));
@@ -574,27 +720,24 @@ static void update_diagnostics(int64_t now, bool opened)
 
 // ---- What the user does ----
 
-static void zoom(int step)
+static void set_range(int range_nm, int64_t now)
 {
-    int i = 0;
-    while (i < RANGE_COUNT - 1 && ranges[i] != s_view.range_nm) {
-        i++;
+    if (range_nm != s_view.range_nm) {
+        s_view.range_nm = (int16_t)range_nm;
+        scope_place_labels(&s_core, &s_view, now);
     }
-    atomic_store(&s_wanted_range, ranges[(i + step + RANGE_COUNT) % RANGE_COUNT]);
 }
 
-// Widen the range until the selected aircraft is inside the circle.
+// Zoom out, if necessary, until the selected aircraft is inside the circle.
 static void bring_into_view(int64_t now)
 {
     const scope_track_t *track = scope_find(&s_core, s_core.selected);
-    if (!track) {
-        return;
-    }
-    const int distance = scope_distance_tenths(&s_core, track, now);
-    for (int i = 0; i < RANGE_COUNT; i++) {
-        if (ranges[i] >= s_view.range_nm && ranges[i] * 10 > distance) {
-            atomic_store(&s_wanted_range, ranges[i]);
-            return;
+    if (track) {
+        const int needed = scope_distance_tenths(&s_core, track, now) * 11 / 100 + 1;  // a tenth to spare
+        if (needed > s_view.range_nm) {
+            const int range = needed < SCOPE_RANGE_MAX ? needed : SCOPE_RANGE_MAX;
+            s_precise_range = range << 16;
+            set_range(range, now);
         }
     }
 }
@@ -613,6 +756,10 @@ static void act(const input_event_t *event, page_t page, int64_t now)
         return;
     case INPUT_MOVED:
         s_active_us = now;
+        return;
+    case INPUT_TURNED:
+        s_orientation = (orientation_t)event->x;
+        s_turned = true;
         return;
     default:
         break;
@@ -639,10 +786,9 @@ static void act(const input_event_t *event, page_t page, int64_t now)
     case INPUT_BUTTON_LONG:
         s_chosen = PAGE_DIAGNOSTICS;
         break;
-    case INPUT_SWIPE_LEFT:
-    case INPUT_SWIPE_RIGHT:
+    case INPUT_SLIDE:
         if (page == PAGE_SCOPE) {
-            zoom(event->type == INPUT_SWIPE_LEFT ? 1 : -1);
+            set_range(scope_zoom(&s_precise_range, event->x), now);
         }
         break;
     case INPUT_STEP_UP:
@@ -655,8 +801,8 @@ static void act(const input_event_t *event, page_t page, int64_t now)
         if (page == PAGE_SCOPE) {
             select_aircraft(scope_pick(&s_core, &s_view, now, event->x, event->y, TAP_REACH), now);
         } else if (list) {
-            const int row = (event->y - ROW_Y) / ROW_HEIGHT;
-            if (event->y >= ROW_Y && row < ROWS && s_row_icao[row]) {
+            const int row = (event->y - s_row_y) / s_row_height;
+            if (event->y >= s_row_y && row < ROWS && s_row_icao[row]) {
                 select_aircraft(s_row_icao[row], now);
                 bring_into_view(now);
                 s_chosen = PAGE_SCOPE;
@@ -783,17 +929,21 @@ static void render_task(void *arg)
         const bool configured = s_settings.config.wifi_ssid[0] && s_settings.config.server_host[0]
             && s_settings.config.transport == TRANSPORT_WIFI;
         const page_t wanted_page = configured && now >= setup_until ? s_chosen : PAGE_SETUP;
-        const bool new_page = wanted_page != page || (changed && wanted_page == PAGE_SETUP);
+        const bool new_page = s_turned || wanted_page != page || (changed && wanted_page == PAGE_SETUP);
         if (new_page) {
             page = wanted_page;
-            ui_clear();
-            forget_fields();
+            ui_set_size(wide() ? BOARD_LCD_H : BOARD_LCD_W, wide() ? BOARD_LCD_W : BOARD_LCD_H);
+            lay_out_screen(page);
+            if (s_turned) {
+                s_turned = false;
+                scope_place_labels(&s_core, &s_view, now);
+            }
             if (page == PAGE_SETUP) {
                 draw_setup_page();
             } else if (page == PAGE_SCOPE) {
                 draw_rings();
             }
-            mark(0, 0, BOARD_LCD_W, BOARD_LCD_H);
+            mark(0, 0, ui_width(), ui_height());
         }
 
         const link_frame_t *frame = link_take();
@@ -804,10 +954,10 @@ static void render_task(void *arg)
             scope_place_labels(&s_core, &s_view, now);
         }
         receive_detail();
-        const int range = atomic_load(&s_wanted_range);
-        if (range != s_view.range_nm) {
-            s_view.range_nm = (int16_t)range;
-            scope_place_labels(&s_core, &s_view, now);
+        const int range = atomic_exchange(&s_wanted_range, 0);
+        if (range) {
+            s_precise_range = range << 16;
+            set_range(range, now);
         }
         update_items(page == PAGE_SCOPE, now);
         if (page == PAGE_SCOPE) {
@@ -821,8 +971,9 @@ static void render_task(void *arg)
         const int64_t spent = esp_timer_get_time() - now;
 
         if (atomic_exchange(&s_screenshot_wanted, false)) {
-            for (int y = 0; y < BOARD_LCD_H; y += TILE) {
-                const strip_t strip = {s_screenshot + y * BOARD_LCD_W, 0, y, BOARD_LCD_W, TILE};
+            s_screenshot_width = ui_width();
+            for (int y = 0; y < ui_height(); y += TILE) {
+                const strip_t strip = {s_screenshot + y * ui_width(), 0, y, ui_width(), TILE};
                 compose(&strip, s_items[s_shown], s_item_count[s_shown]);
             }
             xSemaphoreGive(s_screenshot_done);
@@ -899,12 +1050,16 @@ render_stats_t render_stats(void)
     return copy;
 }
 
-const uint16_t *render_screenshot(void)
+const uint16_t *render_screenshot(int *width)
 {
     if (!s_screenshot) {
         return NULL;
     }
     xSemaphoreTake(s_screenshot_done, 0);
     atomic_store(&s_screenshot_wanted, true);
-    return xSemaphoreTake(s_screenshot_done, pdMS_TO_TICKS(1000)) == pdTRUE ? s_screenshot : NULL;
+    if (xSemaphoreTake(s_screenshot_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
+        return NULL;
+    }
+    *width = s_screenshot_width;
+    return s_screenshot;
 }
