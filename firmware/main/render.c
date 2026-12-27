@@ -306,7 +306,7 @@ static void update_fields(int64_t now)
     char text[80];  // set_field cuts it to size
     if (s_core.have_frame) {
         char count[24];
-        snprintf(count, sizeof(count), h->total > h->count ? "%u of %u" : "%u", h->count, h->total);
+        snprintf(count, sizeof(count), "%d of %u", s_item_count[s_shown], h->total);
         const int64_t local = h->server_time_s + (now - s_core.accepted_us) / 1000000 + h->utc_offset_min * 60;
         const int minute = (int)(local / 60 % 1440);
         snprintf(text, sizeof(text), "%s aircraft  %02d:%02d%s", count, minute / 60, minute % 60, h->utc_offset_min ? "" : "Z");
