@@ -6,8 +6,7 @@
 
 typedef enum {
     INPUT_TAP,          // at x, y
-    INPUT_SWIPE_LEFT,
-    INPUT_SWIPE_RIGHT,
+    INPUT_SLIDE,        // sideways drag by x pixels
     INPUT_STEP_UP,
     INPUT_STEP_DOWN,
     INPUT_BUTTON,
@@ -15,6 +14,7 @@ typedef enum {
     INPUT_MOVED,        // the board was picked up or knocked
     INPUT_FACE_DOWN,
     INPUT_FACE_UP,
+    INPUT_TURNED,       // x is the new orientation_t; later coordinates are in it
 } input_type_t;
 
 typedef struct {
@@ -23,6 +23,9 @@ typedef struct {
 } input_event_t;
 
 void input_start(void);
+
+// When off, the picture stays upright in the normal position.
+void input_set_auto_rotate(bool on);
 
 // False if nothing has happened. Never waits.
 bool input_take(input_event_t *event);

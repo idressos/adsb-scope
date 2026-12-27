@@ -168,12 +168,20 @@ static void show_stats(void)
 static bool inject(const char *text)
 {
     static const struct { const char *name; input_type_t type; } names[] = {
-        {"left", INPUT_SWIPE_LEFT}, {"right", INPUT_SWIPE_RIGHT}, {"up", INPUT_STEP_UP}, {"down", INPUT_STEP_DOWN},
+        {"up", INPUT_STEP_UP}, {"down", INPUT_STEP_DOWN},
         {"button", INPUT_BUTTON}, {"long", INPUT_BUTTON_LONG}, {"facedown", INPUT_FACE_DOWN}, {"faceup", INPUT_FACE_UP},
     };
     int x, y;
     if (sscanf(text, "tap %d %d", &x, &y) == 2) {
         input_inject((input_event_t) {INPUT_TAP, (int16_t)x, (int16_t)y});
+        return true;
+    }
+    if (sscanf(text, "slide %d", &x) == 1) {
+        input_inject((input_event_t) {.type = INPUT_SLIDE, .x = (int16_t)x});
+        return true;
+    }
+    if (sscanf(text, "turn %d", &x) == 1 && x >= 0 && x <= 3) {
+        input_inject((input_event_t) {.type = INPUT_TURNED, .x = (int16_t)x});
         return true;
     }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -247,25 +255,26 @@ static void run(char *line)
         show_stats();
     } else if (strcmp(line, "range") == 0 && argument) {
         if (!set_range(argument)) {
-            reply("ERROR: range must be 5, 10, 20, 40, 80 or 160");
+            reply("ERROR: range must be 5 to 160");
             return;
         }
     } else if (strcmp(line, "input") == 0 && argument) {
         if (!inject(argument)) {
-            reply("ERROR: input is one of: tap <x> <y>, left, right, up, down, button, long, facedown, faceup");
+            reply("ERROR: input is one of: tap <x> <y>, slide <pixels>, up, down, button, long, facedown, faceup, turn <0-3>");
             return;
         }
     } else if (strcmp(line, "overlay") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         render_set_overlay(argument[1] == 'n');
     } else if (strcmp(line, "screenshot") == 0) {
-        const uint16_t *pixels = render_screenshot();
+        int width;
+        const uint16_t *pixels = render_screenshot(&width);
         if (!pixels) {
             reply("ERROR: the screen is not running");
             return;
         }
-        reply("size: %d %d", BOARD_LCD_W, BOARD_LCD_H);
-        for (int y = 0; y < BOARD_LCD_H; y++) {
-            send((const char *)(pixels + y * BOARD_LCD_W), BOARD_LCD_W * sizeof(uint16_t));
+        reply("size: %d %d", width, BOARD_LCD_W * BOARD_LCD_H / width);
+        for (int sent = 0; sent < BOARD_LCD_W * BOARD_LCD_H; sent += width) {
+            send((const char *)(pixels + sent), width * sizeof(uint16_t));
         }
     } else if (strcmp(line, "status") == 0) {
         show_status();
@@ -283,8 +292,8 @@ static void run(char *line)
         reply("drive               show the USB drive again after ejecting it");
         reply("stats               drawing times and link counters");
         reply("range <nm>          zoom until the next restart");
-        reply("input <what>        act as if touched: tap <x> <y>, left, right, up, down,");
-        reply("                    button, long, facedown, faceup");
+        reply("input <what>        act as if touched: tap <x> <y>, slide <pixels>, up, down,");
+        reply("                    button, long, facedown, faceup, turn <0-3>");
         reply("overlay on, overlay off, screenshot");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {

@@ -1,5 +1,6 @@
 #include "input.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #include "board.h"
@@ -9,6 +10,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "gesture.h"
+#include "orientation.h"
 
 static const char *TAG = "input";
 
@@ -21,6 +23,8 @@ static const char *TAG = "input";
 #define TOUCH_ERROR_MAX 50     // a second without an answer: reset the chip
 
 static QueueHandle_t s_queue;
+static atomic_bool s_auto_rotate = true;
+static orientation_t s_orientation;
 static input_status_t s_status;  // for people to look at; torn reads do no harm
 
 void input_inject(input_event_t event)
@@ -36,6 +40,11 @@ bool input_take(input_event_t *event)
 input_status_t input_status(void)
 {
     return s_status;
+}
+
+void input_set_auto_rotate(bool on)
+{
+    atomic_store(&s_auto_rotate, on);
 }
 
 static void send_simple(input_type_t type)
@@ -65,12 +74,13 @@ static void check_touch(int64_t now)
         }
     }
     if (touching) {
+        orientation_to_screen(s_orientation, &x, &y);
         s_status.last_x = (int16_t)x;
         s_status.last_y = (int16_t)y;
     }
     const gesture_t g = gesture_feed(&state, now, touching, x, y);
     static const input_type_t types[] = {
-        [GESTURE_TAP] = INPUT_TAP, [GESTURE_SWIPE_LEFT] = INPUT_SWIPE_LEFT, [GESTURE_SWIPE_RIGHT] = INPUT_SWIPE_RIGHT,
+        [GESTURE_TAP] = INPUT_TAP, [GESTURE_SLIDE] = INPUT_SLIDE,
         [GESTURE_STEP_UP] = INPUT_STEP_UP, [GESTURE_STEP_DOWN] = INPUT_STEP_DOWN,
     };
     if (g.type != GESTURE_NONE) {
@@ -96,6 +106,14 @@ static void check_motion(int64_t now)
         send_simple(INPUT_MOVED);
     }
     have_before = true;
+
+    static orientation_state_t turning;
+    orientation_feed(&turning, now, mg[0], mg[1]);
+    const orientation_t wanted = atomic_load(&s_auto_rotate) ? turning.current : TOP_UP;
+    if (wanted != s_orientation) {
+        s_orientation = wanted;
+        input_inject((input_event_t) {.type = INPUT_TURNED, .x = (int16_t)wanted});
+    }
 
     const bool down = BOARD_FACE_DOWN_SIGN * mg[2] > FACE_DOWN_MG;
     if (down == face_down) {

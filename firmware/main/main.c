@@ -51,6 +51,7 @@ void app_main(void)
     link_init();
     render_settings_t shown = snapshot();
     if (display == ESP_OK) {
+        input_set_auto_rotate(shown.config.auto_rotate);
         input_start();
         display = render_start(&shown);
     }
@@ -81,6 +82,7 @@ void app_main(void)
                 wifi_link_configure(&latest.config);
             }
             shown = latest;
+            input_set_auto_rotate(shown.config.auto_rotate);
             if (display == ESP_OK) {
                 render_set_settings(&shown);
             }
