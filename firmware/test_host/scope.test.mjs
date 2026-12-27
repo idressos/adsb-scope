@@ -20,7 +20,7 @@ const cli = join(dir, 'cli');
 execFileSync(process.env.CC ?? 'cc', [
   '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover', '-I', here('../components/scope_core/include'),
   '-I', here('../components/scope_proto/include'), here('scope_cli.c'), here('../components/scope_core/scope_core.c'),
-  ...['scope_http.c', 'gesture.c', 'flat_json.c', 'orientation.c'].map((f) => here(`../components/scope_core/${f}`)), '-o', cli,
+  ...['scope_http.c', 'gesture.c', 'flat_json.c', 'orientation.c', 'alert.c'].map((f) => here(`../components/scope_core/${f}`)), '-o', cli,
 ], { stdio: 'inherit' });
 
 function board(t) {
@@ -307,4 +307,39 @@ test('turned pixels land where touches say they are', async (t) => {
       assert.equal((await b.ask(`turn ${o} ${rect.join(' ')}`))[4], 1, `${o}: ${rect}`);
     }
   }
+});
+
+test('alerts are raised once, in order of importance, and stay until seen', async (t) => {
+  const b = board(t);
+  let sequence = 0;
+  const show = (ms, ...targets) => b.accept(ms, frame(sequence += 1, targets));
+  const check = (ms, on = '1111', fresh = 1) => b.ask(`alert ${ms} ${on} ${fresh}`);
+  const ack = (ms) => b.ask(`alert ${ms} ack`);
+  const sos = (squawk) => target({ icao: 7, callsign: 'SOS1', squawk, flags: { emergency: true } });
+  const friend = target({ icao: 8, callsign: 'FRIEND', flags: { watchlist: true } });
+
+  await show(0, friend);
+  assert.deepEqual(await check(0, '1011'), [0, '', ''], 'switched off');
+  assert.deepEqual(await check(0), [1, 'WATCHLIST', 'FRIEND']);
+  assert.deepEqual(await check(100), [0, 'WATCHLIST', 'FRIEND'], 'raised once only');
+  await show(1000, friend, sos(7700));
+  assert.deepEqual(await check(1000, '1111', 0), [0, 'WATCHLIST', 'FRIEND'], 'an old feed raises nothing');
+  assert.deepEqual(await check(1000), [1, 'EMERGENCY', 'SOS1'], 'the emergency takes over');
+  await show(2000, friend);
+  assert.deepEqual(await check(2000), [0, 'EMERGENCY', 'SOS1'], 'and stays although the aircraft is gone');
+  await ack(2100);
+  assert.deepEqual(await check(2200), [1, 'WATCHLIST', 'FRIEND'], 'the other one was never seen');
+  await ack(2300);
+  await show(3000, friend, sos(7700));
+  assert.deepEqual(await check(3000), [0, '', ''], 'both have been seen');
+  await show(4000, friend, sos(7600));
+  assert.deepEqual(await check(4000), [1, 'RADIO LOST', 'SOS1'], 'a different code is news');
+  await ack(4100);
+  await show(700_000, sos(7600));
+  assert.deepEqual(await check(700_000), [1, 'RADIO LOST', 'SOS1'], 'so is the same one after ten minutes away');
+  await ack(700_100);
+  await show(701_000, target({ icao: 9, callsign: 'DIVE', flags: { rapidDescent: true } }));
+  assert.deepEqual(await check(701_000), [1, 'FAST DESCENT', 'DIVE']);
+  await show(702_000, target({ icao: 9, callsign: 'DIVE' }));
+  assert.deepEqual(await check(702_000), [0, '', ''], 'lesser alerts end by themselves');
 });

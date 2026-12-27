@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "alert.h"
 #include "flat_json.h"
 #include "gesture.h"
 #include "orientation.h"
@@ -88,6 +89,17 @@ int main(void)
                 }
             }
             printf("]\n");
+        } else if (strncmp(line, "alert", 5) == 0) {  // alert <ms> <squawk><watchlist><descent><orbit> <fresh>
+            static alert_state_t alerts;
+            const int64_t now = strtoll(arg, &arg, 10) * 1000;
+            if (strncmp(arg, " ack", 4) == 0) {
+                alert_acknowledge(&alerts, now);
+                printf("null\n");
+            } else {
+                const alert_enabled_t on = {arg[1] == '1', arg[2] == '1', arg[3] == '1', arg[4] == '1'};
+                const bool raised = alert_update(&alerts, &core, &on, arg[6] == '1', now);
+                printf("[%d,\"%s\",\"%s\"]\n", raised, alert_title(&alerts.active), alerts.active.kind ? alerts.active.name : "");
+            }
         } else if (strncmp(line, "zoom", 4) == 0) {  // zoom <start> <pixels> ...
             int32_t precise = (int32_t)strtol(arg, &arg, 10) << 16;
             const char *separator = "";
