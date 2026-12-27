@@ -1,0 +1,232 @@
+#include "settings.h"
+
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "drive.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+static const char *TAG = "settings";
+
+#define CONFIG_PATH DRIVE_PATH "/config.json"
+#define TEMP_PATH   DRIVE_PATH "/config.tmp"
+#define LOG_DIR     DRIVE_PATH "/logs"
+#define LOG_PATH    LOG_DIR "/log.txt"
+#define OLD_LOG     LOG_DIR "/log.old"
+#define LOG_MAX     (64 * 1024)
+
+static nvs_handle_t s_nvs;
+static config_t s_config;
+static settings_source_t s_source;
+static char s_error[CONFIG_ERR_MAX];
+static uint32_t s_boot_count;
+static char s_text[CONFIG_JSON_MAX + 1];  // file contents, both ways
+static char s_held[1024];                 // log lines waiting for the drive
+
+static void write_log(const char *text)
+{
+    struct stat info;
+    if (stat(LOG_PATH, &info) == 0 && info.st_size > LOG_MAX) {
+        unlink(OLD_LOG);
+        rename(LOG_PATH, OLD_LOG);
+    }
+    FILE *file = fopen(LOG_PATH, "a");
+    if (!file) {
+        ESP_LOGW(TAG, "cannot write %s: %s", LOG_PATH, strerror(errno));
+        return;
+    }
+    fputs(text, file);
+    fclose(file);
+}
+
+static void flush_log(void)
+{
+    if (s_held[0] && drive_is_ours()) {
+        write_log(s_held);
+        s_held[0] = '\0';
+    }
+}
+
+void settings_log(const char *format, ...)
+{
+    char message[160], line[224];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    ESP_LOGI(TAG, "%s", message);
+    snprintf(line, sizeof(line), "boot %lu, %lld s: %s\r\n", (unsigned long)s_boot_count, esp_timer_get_time() / 1000000, message);
+    if (strlen(s_held) + strlen(line) < sizeof(s_held)) {
+        strcat(s_held, line);
+    }
+    flush_log();
+}
+
+// Writes beside the old file first, so losing power cannot leave half a config.json.
+static esp_err_t write_file(const config_t *config)
+{
+    const size_t length = config_write(config, s_text, sizeof(s_text));
+    FILE *file = length ? fopen(TEMP_PATH, "w") : NULL;
+    if (!file) {
+        return ESP_FAIL;
+    }
+    const bool written = fwrite(s_text, 1, length, file) == length;
+    if (fclose(file) != 0 || !written) {
+        return ESP_FAIL;
+    }
+    unlink(CONFIG_PATH);
+    return rename(TEMP_PATH, CONFIG_PATH) == 0 ? ESP_OK : ESP_FAIL;
+}
+
+static void write_backup(const config_t *config)
+{
+    if (config_write(config, s_text, sizeof(s_text)) == 0) {
+        return;
+    }
+    // Skip the flash write when nothing changed, which is nearly every boot.
+    static char stored[CONFIG_JSON_MAX + 1];
+    size_t size = sizeof(stored);
+    if (nvs_get_str(s_nvs, "config", stored, &size) == ESP_OK && strcmp(stored, s_text) == 0) {
+        return;
+    }
+    if (nvs_set_str(s_nvs, "config", s_text) != ESP_OK || nvs_commit(s_nvs) != ESP_OK) {
+        ESP_LOGE(TAG, "cannot store the backup settings");
+    }
+}
+
+static bool read_backup(config_t *config)
+{
+    char ignored[CONFIG_ERR_MAX];
+    size_t size = sizeof(s_text);
+    return nvs_get_str(s_nvs, "config", s_text, &size) == ESP_OK && config_parse(s_text, config, ignored);
+}
+
+typedef enum { READ_OK, READ_MISSING, READ_REFUSED } read_result_t;
+
+static read_result_t read_file(config_t *config)
+{
+    FILE *file = fopen(CONFIG_PATH, "r");
+    if (!file) {
+        snprintf(s_error, sizeof(s_error), "config.json is missing");
+        return READ_MISSING;
+    }
+    const size_t length = fread(s_text, 1, sizeof(s_text), file);
+    const bool failed = ferror(file);
+    fclose(file);
+    if (failed || length > CONFIG_JSON_MAX) {
+        snprintf(s_error, sizeof(s_error), failed ? "config.json cannot be read" : "config.json is larger than 4 KB");
+        return READ_REFUSED;
+    }
+    s_text[length] = '\0';
+    return config_parse(s_text, config, s_error) ? READ_OK : READ_REFUSED;
+}
+
+static bool accept(const config_t *config)
+{
+    s_config = *config;
+    s_source = SETTINGS_FROM_FILE;
+    s_error[0] = '\0';
+    write_backup(config);
+    return true;
+}
+
+bool settings_reload(void)
+{
+    if (!drive_is_ours()) {
+        snprintf(s_error, sizeof(s_error), "the USB drive cannot be opened");
+        return false;
+    }
+    flush_log();
+    config_t config;
+    switch (read_file(&config)) {
+    case READ_OK:
+        return accept(&config);
+    case READ_MISSING:
+        // Deleting the file is a fair way to ask for a clean copy of the current settings.
+        if (write_file(&s_config) == ESP_OK) {
+            settings_log("config.json was missing, wrote a new one");
+            return accept(&s_config);
+        }
+        break;
+    case READ_REFUSED:
+        break;
+    }
+    if (s_source == SETTINGS_FROM_FILE) {
+        s_source = SETTINGS_PREVIOUS;
+    }
+    settings_log("config.json refused: %s", s_error);
+    return false;
+}
+
+void settings_init(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        err = nvs_flash_init();
+    }
+    if (err == ESP_OK) {
+        err = nvs_open("adsb", NVS_READWRITE, &s_nvs);
+    }
+    if (err == ESP_OK) {
+        nvs_get_u32(s_nvs, "boots", &s_boot_count);
+        nvs_set_u32(s_nvs, "boots", ++s_boot_count);
+        nvs_commit(s_nvs);
+    } else {
+        ESP_LOGE(TAG, "nvs: %s", esp_err_to_name(err));
+    }
+
+    config_defaults(&s_config);
+    s_source = SETTINGS_DEFAULTS;
+    if (read_backup(&s_config)) {
+        s_source = SETTINGS_PREVIOUS;
+    }
+    err = drive_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "drive: %s", esp_err_to_name(err));
+    } else {
+        mkdir(LOG_DIR, 0775);
+    }
+    settings_reload();
+}
+
+esp_err_t settings_save(const config_t *config)
+{
+    esp_err_t err = drive_borrow();
+    if (err == ESP_OK) {
+        flush_log();
+        err = write_file(config);
+    }
+    drive_return();
+    ESP_RETURN_ON_ERROR(err, TAG, "cannot write config.json");
+    accept(config);
+    return ESP_OK;
+}
+
+const config_t *settings_current(void)
+{
+    return &s_config;
+}
+
+settings_source_t settings_source(void)
+{
+    return s_source;
+}
+
+const char *settings_error(void)
+{
+    return s_error;
+}
+
+uint32_t settings_boot_count(void)
+{
+    return s_boot_count;
+}
