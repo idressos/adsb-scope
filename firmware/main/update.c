@@ -79,6 +79,8 @@ void update_check_probation(bool drawing, bool heard_from_server)
     }
 }
 
+static const char BROKE_OFF[] = "the download broke off";
+
 static const char *install(scope_http_t *http, const char *host, uint16_t port, const char *id, int size)
 {
     const esp_partition_t *target = esp_ota_get_next_update_partition(NULL);
@@ -100,7 +102,7 @@ static const char *install(scope_http_t *http, const char *host, uint16_t port, 
         if (result == SCOPE_HTTP_FAILED && ++failures < 10) {
             vTaskDelay(pdMS_TO_TICKS(1000));
         } else if (result != SCOPE_HTTP_BODY || http->body_length == 0 || offset + (int)http->body_length > size) {
-            problem = "the download broke off";
+            problem = BROKE_OFF;
         } else if (esp_ota_write(handle, http->body, http->body_length) != ESP_OK) {
             problem = "cannot write it to flash";
         } else {
@@ -126,6 +128,7 @@ void update_poll(scope_http_t *http, const char *host, uint16_t port)
         return;
     }
     next = now + LOOK_EVERY_US;
+    esp_task_wdt_reset();
     if (scope_http_fetch(http, host, port, "/firmware.json", false) != SCOPE_HTTP_BODY) {
         return;
     }
@@ -145,6 +148,9 @@ void update_poll(scope_http_t *http, const char *host, uint16_t port)
     settings_store_number("update_tries", tries + 1);
     const char *problem = install(http, host, port, id, atoi(size));
     atomic_store(&s_progress, -1);
+    if (problem == BROKE_OFF) {
+        settings_store_number("update_tries", tries);  // the network's fault, not the image's
+    }
     if (problem) {
         ESP_LOGE(TAG, "%s: %s", id, problem);
         char text[96];
