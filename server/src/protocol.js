@@ -71,7 +71,7 @@ export function stampFrame(buf, serverTime, feedAgeMs) {
 }
 
 export function frameEtag(buf) {
-  const hash = createHash('sha256').update(buf.subarray(0, 8)).update(buf.subarray(18)).digest('hex');
+  const hash = createHash('sha256').update(buf.subarray(0, 12)).update(buf.subarray(18)).digest('hex');
   return `W/"${hash.slice(0, 16)}"`;
 }
 

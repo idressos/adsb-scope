@@ -97,9 +97,8 @@ length is exactly 24 + 44 × count.
 
 ### ETag
 
-`/scope.bin` returns a weak ETag computed over the frame **without bytes 8 to 17** (sequence,
-server time, feed age). Those change every second, so an ETag over the full frame would never
-match. A 304 means no new source data: the board keeps its targets, treats the link as alive,
+`/scope.bin` returns a weak ETag computed over the frame **without bytes 12 to 17** (server
+time and feed age). Those change every second, so an ETag over the full frame would never match. A 304 means no new source data: the board keeps its targets, treats the link as alive,
 and ages the feed itself.
 
 ## Aircraft detail

@@ -148,11 +148,13 @@ test('sequence and ETag follow the content, not the clock', () => {
   const later = look();
   assert.deepEqual([later.sequence, later.etag, later.feedAgeMs], [first.sequence, first.etag, 5000]);
   assert.equal(frameEtag(later.bytes), first.etag);
-  now = 16_000;
+  state.ingest({ now: 2, aircraft: [aircraft()] });
+  assert.notEqual(look().etag, first.etag, 'the same sky seen again is news too');
+  now = 5000 + 16_000;
   state.tick();
   const stale = look();
   assert.equal(stale.flags.stale, true);
-  assert.equal(stale.sequence, first.sequence + 1);
+  assert.equal(stale.sequence, first.sequence + 2);
   assert.notEqual(stale.etag, first.etag);
 });
 
