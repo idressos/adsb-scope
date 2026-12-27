@@ -5,6 +5,7 @@ set -euo pipefail
 detect_platform
 find_port "${1:-}"
 load_idf
+ensure_signing_key
 cd "$FIRMWARE_DIR"
 idf.py build
 # Running firmware uses the USB port for its drive and console, so ask it to hand over.

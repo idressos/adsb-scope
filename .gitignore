@@ -7,3 +7,4 @@ server/config/config.yaml
 __pycache__/
 .DS_Store
 server/data/
+firmware/signing_key.pem

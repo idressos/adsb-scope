@@ -35,6 +35,16 @@ load_idf() {
     fi
 }
 
+# Firmware is signed so that the board can tell our updates from anyone else's.
+ensure_signing_key() {
+    local key="$FIRMWARE_DIR/signing_key.pem"
+    [ -f "$key" ] && return
+    info "making a signing key: $key"
+    info "keep a private copy. Without it, boards can only be updated by cable."
+    espsecure generate-signing-key --version 2 --scheme rsa3072 "$key" >/dev/null
+    chmod 600 "$key"
+}
+
 # True when a Linux tty belongs to an Espressif USB device (VID 303a).
 is_espressif_tty() {
     local dir

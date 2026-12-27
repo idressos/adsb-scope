@@ -4,5 +4,6 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 detect_platform
 load_idf
+ensure_signing_key
 cd "$FIRMWARE_DIR"
 idf.py build "$@"
