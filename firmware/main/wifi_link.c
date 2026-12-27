@@ -7,6 +7,7 @@
 
 #include "esp_check.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_task_wdt.h"
@@ -15,8 +16,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "health.h"
 #include "link.h"
+#include "render.h"
 #include "scope_http.h"
+#include "settings.h"
 #include "update.h"
 
 static const char *TAG = "wifi";
@@ -25,6 +29,7 @@ static const char *TAG = "wifi";
 #define BACKOFF_MAX_MS 30000
 #define DETAIL_US      2000000
 #define AIRSPACE_US    60000000
+#define REPORT_US      60000000
 
 typedef struct {
     char    ssid[33], password[65], hostname[33], host[254];
@@ -156,6 +161,29 @@ static void fetch_airspace(const wanted_t *now)
     }
 }
 
+// Tells the server how the board is doing.
+static void send_report(const wanted_t *now)
+{
+    static int64_t next = 20000000;
+    const int64_t time = esp_timer_get_time();
+    if (time < next) {
+        return;
+    }
+    next = time + REPORT_US;
+    const render_stats_t r = render_stats();
+    const health_status_t h = health_status();
+    const link_status_t l = link_status();
+    static char path[320];
+    snprintf(path, sizeof(path), "/report?boots=%lu&up_s=%lld&heap=%u&heap_low=%u&block=%u&stack=%lu&own_alloc=%lu&p50_us=%lu&p99_us=%lu"
+             "&max_us=%lu&late=%lu&polls=%lu&failures=%lu&reconnects=%lu&crashes=%lu&restarts=%lu&temp_c=%ld",
+             (unsigned long)settings_boot_count(), time / 1000000, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned long)h.least_stack, (unsigned long)h.own_allocations, (unsigned long)r.p50_us, (unsigned long)r.p99_us,
+             (unsigned long)r.max_us, (unsigned long)r.late, (unsigned long)l.polls, (unsigned long)l.failures, (unsigned long)l.reconnects,
+             (unsigned long)h.crashes, (unsigned long)h.restarts, (long)h.temperature_c);
+    scope_http_fetch(&s_http, now->host, (uint16_t)now->port, path, false);
+}
+
 // Waits for the next poll, but attends to a new selection right away.
 static void wait_for_poll(const wanted_t *now, int64_t until)
 {
@@ -187,6 +215,7 @@ static void wifi_task(void *arg)
         }
     }
 
+    health_watch_task(true);  // the network stack allocates on our behalf
     for (;;) {
         if (atomic_exchange(&s_wanted_changed, false)) {
             xSemaphoreTake(s_wanted_lock, portMAX_DELAY);
@@ -261,6 +290,7 @@ static void wifi_task(void *arg)
         }
         fetch_detail(&now);
         fetch_airspace(&now);
+        send_report(&now);
         update_poll(&s_http, now.host, (uint16_t)now.port);
         wait_for_poll(&now, begun + now.poll_ms * 1000LL);
     }

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "driver/temperature_sensor.h"
 #include "esp_core_dump.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -34,7 +35,10 @@ static health_status_t s_status;
 static bool s_drawing;
 static QueueHandle_t s_messages;
 static atomic_uint s_own_allocations;
-static TaskHandle_t s_watched[4];
+#define WATCHED_MAX 8
+static TaskHandle_t s_watched[WATCHED_MAX];
+static bool s_may_allocate[WATCHED_MAX];
+static temperature_sensor_handle_t s_thermometer;
 static wdt_hal_context_t s_rtc_watchdog = RWDT_HAL_CONTEXT_DEFAULT();
 
 typedef struct {
@@ -65,18 +69,19 @@ bool health_take_message(char *out, int size)
 void esp_heap_trace_alloc_hook(void *ptr, size_t size, uint32_t caps)
 {
     const TaskHandle_t self = xTaskGetCurrentTaskHandle();
-    for (int i = 0; i < 4; i++) {
-        if (s_watched[i] && s_watched[i] == self) {
+    for (int i = 0; i < WATCHED_MAX; i++) {
+        if (s_watched[i] && s_watched[i] == self && !s_may_allocate[i]) {
             atomic_fetch_add(&s_own_allocations, 1);
         }
     }
 }
 
-void health_forbid_allocation(void)
+void health_watch_task(bool may_allocate)
 {
     static atomic_int used;
     const int slot = atomic_fetch_add(&used, 1);
-    if (slot < 4) {
+    if (slot < WATCHED_MAX) {
+        s_may_allocate[slot] = may_allocate;
         s_watched[slot] = xTaskGetCurrentTaskHandle();
     }
 }
@@ -85,6 +90,11 @@ health_status_t health_status(void)
 {
     health_status_t copy = s_status;
     copy.own_allocations = atomic_load(&s_own_allocations);
+    copy.least_stack = UINT32_MAX;
+    for (int i = 0; i < WATCHED_MAX; i++) {
+        const uint32_t spare = s_watched[i] ? uxTaskGetStackHighWaterMark(s_watched[i]) : UINT32_MAX;
+        copy.least_stack = spare < copy.least_stack ? spare : copy.least_stack;
+    }
     return copy;
 }
 
@@ -156,6 +166,7 @@ static void each_hour(uint32_t low)
 
 static void health_task(void *arg)
 {
+    health_watch_task(false);
     uint32_t hour_low = UINT32_MAX;
     for (uint32_t second = 1;; second++) {
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -164,6 +175,10 @@ static void health_task(void *arg)
         hour_low = heap < hour_low ? heap : hour_low;
         if (second % CHECK_EVERY_S == 0) {
             check_memory();
+            float celsius;
+            if (s_thermometer && temperature_sensor_get_celsius(s_thermometer, &celsius) == ESP_OK) {
+                s_status.temperature_c = (int32_t)celsius;
+            }
             if (s_drawing) {
                 check_drawing();
             }
@@ -186,6 +201,10 @@ void health_start(bool drawing)
     s_status.restarts = settings_load_number("restarts");
     s_status.crashes = settings_load_number("crashes");
     s_status.longest_uptime_h = settings_load_number("longest_h");
+    const temperature_sensor_config_t range = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
+    if (temperature_sensor_install(&range, &s_thermometer) == ESP_OK) {
+        temperature_sensor_enable(s_thermometer);
+    }
     // The bootloader started this watchdog and it is still running. It is the last resort:
     // it needs neither the scheduler nor interrupts to reset the chip.
     feed_rtc_watchdog();

@@ -113,7 +113,7 @@ typedef enum { ANSWERED, NO_ANSWER, BROKEN } exchange_t;
 // server had closed it.
 static exchange_t exchange(scope_http_t *http, const char *host, uint16_t port, const char *path, bool use_etag, int *status)
 {
-    char request[460];
+    char request[700];
     const bool ask = use_etag && http->etag[0];
     const int length = snprintf(request, sizeof(request),
         "GET %s HTTP/1.1\r\nHost: %s:%u\r\n%s%s%s\r\n", path, host, port,

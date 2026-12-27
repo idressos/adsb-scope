@@ -172,6 +172,8 @@ static void show_stats(void)
     reply("health_restarts: %lu", (unsigned long)health.restarts);
     reply("longest_uptime_h: %lu", (unsigned long)health.longest_uptime_h);
     reply("own_allocations: %lu", (unsigned long)health.own_allocations);
+    reply("least_stack: %lu", (unsigned long)health.least_stack);
+    reply("temperature_c: %ld", (long)health.temperature_c);
     reply("heap_trend: %ld", (long)health.heap_trend);
     reply("tick: %lu", (unsigned long)xTaskGetTickCount());
     reply("render_stack_spare: %lu", (unsigned long)r.stack_spare);

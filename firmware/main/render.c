@@ -1110,7 +1110,7 @@ static void render_task(void *arg)
     esp_task_wdt_add(NULL);
     s_active_us = due;
     int64_t shift_at = due + SHIFT_US;
-    health_forbid_allocation();
+    health_watch_task(false);
 
     for (;;) {
         const int64_t now = esp_timer_get_time();

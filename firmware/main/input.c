@@ -141,7 +141,7 @@ static void input_task(void *arg)
 {
     static button_state_t button;
     TickType_t wake = xTaskGetTickCount();
-    health_forbid_allocation();
+    health_watch_task(false);
     for (int n = 0;; n++) {
         const int64_t now = esp_timer_get_time();
         check_touch(now);

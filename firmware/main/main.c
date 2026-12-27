@@ -73,6 +73,7 @@ void app_main(void)
     }
 
     health_start(display == ESP_OK);
+    health_watch_task(true);  // files and settings do allocate, but only when they are used
 
     int64_t next_report = 0;
     for (;;) {

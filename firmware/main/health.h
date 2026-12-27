@@ -11,6 +11,8 @@ typedef struct {
     uint32_t longest_uptime_h;
     uint32_t own_allocations;  // by our own tasks since start-up; must stay 0
     int32_t  heap_trend;       // change of the hourly low over the hours seen, in bytes
+    uint32_t least_stack;      // smallest stack reserve of any of our tasks, in bytes
+    int32_t  temperature_c;    // of the chip
     uint32_t hours;            // number of full hours behind heap_trend
 } health_status_t;
 
@@ -20,8 +22,9 @@ void health_report_last_run(void);
 // Starts the monitor. `drawing` is false if there is no display to watch.
 void health_start(bool drawing);
 
-// Tasks that may not allocate any memory from now on. Called by each task for itself.
-void health_forbid_allocation(void);
+// Called by each of our tasks for itself, when it has finished setting up. Its stack is
+// watched, and unless it `may_allocate`, so is the heap: any allocation counts as a fault.
+void health_watch_task(bool may_allocate);
 
 health_status_t health_status(void);
 
