@@ -2,7 +2,7 @@
 // that is not down is active. The receiver on the LAN is polled all the time, so its
 // recovery is noticed. Online sources are polled only while active and only while a board
 // is asking, so an unplugged board costs the provider nothing.
-const DEMAND_MS = 30_000;
+const DEMAND_MS = 90_000;  // longer than the slowest a board may poll
 const STALLED_MS = 10_000;
 const RECOVERY_POLLS = 10;
 const MAX_BACKOFF_MS = 60_000;

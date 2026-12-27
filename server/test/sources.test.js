@@ -158,8 +158,8 @@ test('online sources are left alone when no board is asking', async () => {
   assert.equal(h.sources[0].calls, 0);
   await h.run(1);
   assert.equal(h.sources[0].calls, 1);
-  await h.run(120, { demand: false });
-  assert.ok(h.sources[0].calls <= 32, `${h.sources[0].calls} calls`);
+  await h.run(240, { demand: false });
+  assert.ok(h.sources[0].calls <= 92, `${h.sources[0].calls} calls`);
 });
 
 test('with every source down nothing is active and nothing crashes', async () => {
