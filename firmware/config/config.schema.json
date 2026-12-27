@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Board config.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["transport"],
+  "properties": {
+    "transport": { "enum": ["wifi", "ble"] },
+    "wifi": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "ssid": { "type": "string", "maxLength": 32 },
+        "password": { "type": "string", "pattern": "^(.{8,63}|[0-9A-Fa-f]{64})?$" },
+        "hostname": { "type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,30}[A-Za-z0-9])?$" }
+      }
+    },
+    "server": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "host": { "type": "string", "maxLength": 253 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "poll_ms": { "type": "integer", "minimum": 1000, "maximum": 60000 }
+      }
+    },
+    "ble": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "device_name": { "type": "string", "minLength": 1, "maxLength": 29 },
+        "pairing_pin": { "type": "string", "pattern": "^([0-9]{6})?$" }
+      }
+    },
+    "display": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "brightness": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "idle_dim_s": { "type": "integer", "minimum": 0, "maximum": 86400 },
+        "default_range_nm": { "enum": [5, 10, 20, 40, 80, 160] }
+      }
+    },
+    "alerts": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "squawk": { "type": "boolean" },
+        "watchlist": { "type": "boolean" },
+        "rapid_descent": { "type": "boolean" },
+        "orbiting": { "type": "boolean" }
+      }
+    }
+  }
+}
