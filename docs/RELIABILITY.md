@@ -41,11 +41,11 @@ Not tested: losing power during an update, the 30-second watchdog on its own, an
 
 ## Endurance test
 
-**Running since 2026-12-27T12:05 UTC**, firmware c608748, on live traffic over Wi-Fi and in normal use. The
+**Running since 2026-12-27T12:07 UTC**, firmware a1e8197, on live traffic over Wi-Fi and in normal use. The
 brief asked for the replay server; live traffic is the harder test, with quiet nights, busy days and
 real network trouble. After seven days, `make soak-report` with this start goes here:
 
-    node scripts/soak-report.mjs --since 2026-12-27T12:05
+    node scripts/soak-report.mjs --since 2026-12-27T12:07
 
 To pass: no restarts except for power cuts, no allocations by our own tasks, and no steady fall in
 memory. Times when the server's computer was off show as silences and do not count against it.
