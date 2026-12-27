@@ -123,6 +123,20 @@ not known is `""`, a number `null`.
 | `bearing_deg`, `speed_kt`, `altitude_ft`, `vertical_rate_fpm` | number | |
 | `squawk` | text | four digits |
 
+## Airspace
+
+`/airspace.json` names the airspace over home and its frequencies, from the server's config. The
+board asks once a minute. Same form as `/flight`: one flat line, at most 1024 bytes.
+
+| Key | Type | |
+|---|---|---|
+| `icao` | text | four letters |
+| `label1`, `label2` | text | what the frequency is for |
+| `freq1`, `freq2` | text | MHz with three decimals, `118.300` |
+
+Every value is `""` until the config is filled in, and the board then shows a dash. Neither side
+ever supplies a value of its own.
+
 ## BLE GATT
 
 The board is the peripheral; the bridge is the central.

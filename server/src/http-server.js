@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { NO_AIRSPACE } from './airspace.js';
 import { NON_ICAO, decodeFrame } from './protocol.js';
 
 const sameEtag = (header, etag) => header !== undefined
@@ -14,7 +15,7 @@ function sendDetail(res, detail) {
   res.end(body);
 }
 
-export function createHttpServer({ state, demand, health }) {
+export function createHttpServer({ state, demand, health, airspace = () => NO_AIRSPACE }) {
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://scope');
     const json = (status, body) => {
@@ -24,6 +25,7 @@ export function createHttpServer({ state, demand, health }) {
     };
     if (req.method !== 'GET') return json(405, { error: 'GET only' });
     if (pathname === '/health') return json(200, health());
+    if (pathname === '/airspace.json') return sendDetail(res, airspace());
     const flight = /^\/flight\/(~?)([0-9a-f]{6})$/i.exec(pathname);
     if (flight) {
       demand();
