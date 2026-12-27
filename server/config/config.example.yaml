@@ -1,0 +1,64 @@
+# Copy to config.yaml. Checked against config.schema.json on load.
+
+home: { lat: 0.0, lon: 0.0, label: "" }
+timezone: "UTC"            # for the clock on the board, e.g. "Europe/London"
+radius_nm: 160
+show_ground: false         # near an airport, parked aircraft would fill all 40 places
+
+# Address the board connects to. 127.0.0.1 is this computer only; use this computer's own
+# address on your home network (e.g. 192.168.1.10) so the board can reach it. Avoid 0.0.0.0:
+# it also answers on VPNs.
+listen: { host: "127.0.0.1", port: 8080 }
+
+sources:
+  # Your own receiver, running readsb or dump1090-fa. Preferred whenever it is healthy.
+  local:
+    enabled: false
+    url: "http://receiver.lan/data/aircraft.json"
+    poll_ms: 1000
+    failover_after_errors: 5
+
+  # Online sources, best first. The next one takes over if one fails or hits its limit, and
+  # none is contacted unless a board is asking. Your position is rounded before it is sent.
+  online:
+    - provider: adsb_fi          # free, no key, 1 request a second, personal use only
+      poll_ms: 2000
+    - provider: adsb_lol         # free, no key, 500 requests a day; a key raises that
+      api_key: ""
+      poll_ms: 12000
+    # Paid options. Prices as of December 2026.
+    # - provider: flyitaly       # free key: 300,000 requests a month. EUR 9: 1,000,000
+    #   api_key: ""
+    #   poll_ms: 9000            # 3000 on the EUR 9 plan
+    # - provider: airplanes_live # USD 25: 250,000 requests a month
+    #   api_key: ""
+    #   poll_ms: 11000
+
+watchlists:
+  registrations: []        # ["G-ABCD"]
+  types: []                # ICAO designators, ["A388"]
+  operators: []
+  hex_ranges: []           # inclusive pairs, [["400000", "43FFFF"]]
+
+# Colour index by altitude. Each band runs up to below_ft; the last has no upper edge.
+# Index 0 is altitude unknown and 1 is on the ground; bands use 2 to 15.
+altitude_palette:
+  - { below_ft: 2000, index: 2 }
+  - { below_ft: 5000, index: 4 }
+  - { below_ft: 10000, index: 6 }
+  - { below_ft: 20000, index: 9 }
+  - { below_ft: 30000, index: 11 }
+  - { below_ft: 40000, index: 13 }
+  - { index: 15 }
+
+# Left empty on purpose: fill in from your own reference material. The board shows a
+# dash until you do. Shape of an entry (XXXX and 0 are placeholders, not real values):
+#
+#   - icao: XXXX
+#     geometry: { center: { lat: 0.0, lon: 0.0 }, radius_nm: 0 }
+#     # or:     { polygon: [[lat, lon], [lat, lon], [lat, lon]] }
+#     altitude_ft: { min: 0, max: 0 }   # optional
+#     priority: 0                       # highest wins where entries overlap
+#     frequencies:
+#       - { label: "", khz: 0 }         # integer kHz, one or two entries are shown
+airspaces: []
