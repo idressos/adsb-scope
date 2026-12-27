@@ -22,6 +22,7 @@
 #include "render.h"
 #include "settings.h"
 #include "soc/rtc_cntl_reg.h"
+#include "sound.h"
 #include "tinyusb.h"
 #include "tinyusb_cdc_acm.h"
 #include "tinyusb_default_config.h"
@@ -180,8 +181,12 @@ static bool inject(const char *text)
         input_inject((input_event_t) {.type = INPUT_SLIDE, .x = (int16_t)x});
         return true;
     }
+    if (strcmp(text, "turn auto") == 0) {
+        input_force_orientation(-1);
+        return true;
+    }
     if (sscanf(text, "turn %d", &x) == 1 && x >= 0 && x <= 3) {
-        input_inject((input_event_t) {.type = INPUT_TURNED, .x = (int16_t)x});
+        input_force_orientation(x);
         return true;
     }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
@@ -260,9 +265,11 @@ static void run(char *line)
         }
     } else if (strcmp(line, "input") == 0 && argument) {
         if (!inject(argument)) {
-            reply("ERROR: input is one of: tap <x> <y>, slide <pixels>, up, down, button, long, facedown, faceup, turn <0-3>");
+            reply("ERROR: input is one of: tap <x> <y>, slide <pixels>, up, down, button, long, facedown, faceup, turn <0-3>, turn auto");
             return;
         }
+    } else if (strcmp(line, "beep") == 0) {
+        sound_play(argument && strcmp(argument, "alarm") == 0 ? SOUND_ALARM : SOUND_NOTICE);
     } else if (strcmp(line, "overlay") == 0 && argument && (strcmp(argument, "on") == 0 || strcmp(argument, "off") == 0)) {
         render_set_overlay(argument[1] == 'n');
     } else if (strcmp(line, "screenshot") == 0) {
@@ -293,7 +300,8 @@ static void run(char *line)
         reply("stats               drawing times and link counters");
         reply("range <nm>          zoom until the next restart");
         reply("input <what>        act as if touched: tap <x> <y>, slide <pixels>, up, down,");
-        reply("                    button, long, facedown, faceup, turn <0-3>");
+        reply("                    button, long, facedown, faceup, turn <0-3>, turn auto");
+        reply("beep, beep alarm    try the sounds at the volume that is set");
         reply("overlay on, overlay off, screenshot");
         reply("status, logs on, logs off, reboot, bootloader");
     } else {
