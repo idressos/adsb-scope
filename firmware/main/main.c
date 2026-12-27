@@ -68,9 +68,7 @@ void app_main(void)
         settings_log("USB unavailable: %s", esp_err_to_name(usb));
     }
 
-    if (settings_current()->transport == TRANSPORT_WIFI) {
-        wifi_link_configure(settings_current());
-    }
+    wifi_link_configure(settings_current());
 
     health_start(display == ESP_OK);
     health_watch_task(true);  // files and settings do allocate, but only when they are used
@@ -85,8 +83,7 @@ void app_main(void)
         }
         const render_settings_t latest = snapshot();
         if (memcmp(&latest, &shown, sizeof(shown)) != 0) {
-            // TODO(BLE phase): a change of transport needs a restart.
-            if (memcmp(&latest.config, &shown.config, sizeof(shown.config)) != 0 && latest.config.transport == TRANSPORT_WIFI) {
+            if (memcmp(&latest.config, &shown.config, sizeof(shown.config)) != 0) {
                 wifi_link_configure(&latest.config);
             }
             shown = latest;

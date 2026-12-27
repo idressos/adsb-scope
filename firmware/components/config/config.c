@@ -9,7 +9,7 @@
 
 #include "cJSON.h"
 
-typedef enum { T_TRANSPORT, T_TEXT, T_INT, T_BOOL } field_type_t;
+typedef enum { T_TEXT, T_INT, T_BOOL } field_type_t;
 
 typedef struct {
     const char  *name;
@@ -45,31 +45,18 @@ static bool check_hostname(const char *s)
     return true;
 }
 
-static bool check_not_empty(const char *s)
-{
-    return *s != '\0';
-}
-
-static bool check_pin(const char *s)
-{
-    return *s == '\0' || (strlen(s) == 6 && strspn(s, "0123456789") == 6);
-}
-
 #define TEXT(name, member, check, rule, secret) \
     {name, T_TEXT, offsetof(config_t, member), sizeof(((config_t *)0)->member), 0, 0, check, rule, secret}
 #define INT(name, member, min, max, rule) {name, T_INT, offsetof(config_t, member), 0, min, max, NULL, rule, false}
 #define BOOL(name, member) {name, T_BOOL, offsetof(config_t, member), 0, 0, 0, NULL, "must be true or false", false}
 
 static const field_t fields[] = {
-    {"transport", T_TRANSPORT, offsetof(config_t, transport), 0, 0, 0, NULL, "must be wifi or ble", false},
     TEXT("wifi.ssid", wifi_ssid, NULL, "must be at most 32 bytes", false),
     TEXT("wifi.password", wifi_password, check_password, "must be 8 to 63 characters, or empty", true),
     TEXT("wifi.hostname", wifi_hostname, check_hostname, "must be 1 to 32 letters, digits or hyphens", false),
     TEXT("server.host", server_host, NULL, "must be at most 253 characters", false),
     INT("server.port", server_port, 1, 65535, "must be 1 to 65535"),
     INT("server.poll_ms", server_poll_ms, 1000, 60000, "must be 1000 to 60000"),
-    TEXT("ble.device_name", ble_device_name, check_not_empty, "must be 1 to 29 bytes", false),
-    TEXT("ble.pairing_pin", ble_pairing_pin, check_pin, "must be six digits, or empty", true),
     INT("display.brightness", brightness, 0, 255, "must be 0 to 255"),
     INT("display.idle_dim_s", idle_dim_s, 0, 86400, "must be 0 to 86400"),
     INT("display.default_range_nm", default_range_nm, 5, 160, "must be 5 to 160"),
@@ -119,23 +106,12 @@ static bool store_int(config_t *config, const field_t *f, double value, char *er
     return true;
 }
 
-static bool store_transport(config_t *config, const field_t *f, const char *text, char *err)
-{
-    if (strcmp(text, "wifi") != 0 && strcmp(text, "ble") != 0) {
-        return fail(err, "%s %s", f->name, f->rule);
-    }
-    config->transport = text[0] == 'w' ? TRANSPORT_WIFI : TRANSPORT_BLE;
-    return true;
-}
-
 void config_defaults(config_t *config)
 {
     *config = (config_t) {
-        .transport = TRANSPORT_WIFI,
         .wifi_hostname = "adsb-scope",
         .server_port = 8080,
         .server_poll_ms = 1000,
-        .ble_device_name = "adsb-scope",
         .brightness = 200,
         .idle_dim_s = 300,
         .default_range_nm = 40,
@@ -171,9 +147,6 @@ void config_field_text(const config_t *config, int index, char *out, size_t size
     const field_t *f = &fields[index];
     const void *value = member(config, f);
     switch (f->type) {
-    case T_TRANSPORT:
-        snprintf(out, size, "%s", *(const int32_t *)value == TRANSPORT_BLE ? "ble" : "wifi");
-        break;
     case T_TEXT:
         snprintf(out, size, "%s", !f->secret ? (const char *)value : *(const char *)value ? "(set)" : "(empty)");
         break;
@@ -194,8 +167,6 @@ bool config_set(config_t *config, const char *name, const char *value, char err[
     }
     const field_t *f = &fields[index];
     switch (f->type) {
-    case T_TRANSPORT:
-        return store_transport(config, f, value, err);
     case T_TEXT:
         return store_text(config, f, value, err);
     case T_INT: {
@@ -261,8 +232,6 @@ static bool store_item(config_t *config, const char *name, const cJSON *item, ch
     }
     const field_t *f = &fields[index];
     switch (f->type) {
-    case T_TRANSPORT:
-        return store_transport(config, f, cJSON_IsString(item) ? item->valuestring : "", err);
     case T_TEXT:
         if (!cJSON_IsString(item)) {
             return fail(err, "%s must be text in quotes", f->name);
@@ -288,17 +257,8 @@ static bool store_all(config_t *config, const cJSON *root, char *err)
     if (!cJSON_IsObject(root)) {
         return fail(err, "the file must be one { ... } object");
     }
-    if (!cJSON_GetObjectItemCaseSensitive(root, "transport")) {
-        return fail(err, "transport is missing");
-    }
     const cJSON *section;
     cJSON_ArrayForEach(section, root) {
-        if (strcmp(section->string, "transport") == 0) {
-            if (!store_item(config, "transport", section, err)) {
-                return false;
-            }
-            continue;
-        }
         const size_t length = strlen(section->string);
         bool known = false;
         for (int i = 0; i < FIELD_COUNT && !known; i++) {
@@ -393,14 +353,10 @@ static void put_section(writer_t *w, const config_t *config, const char *section
 size_t config_write(const config_t *config, char *out, size_t size)
 {
     writer_t w = {out, size, 0};
-    put(&w, "{\n"
-        "  // \"wifi\" or \"ble\". Only one runs; a change takes effect after a restart.\n"
-        "  \"transport\": \"%s\",\n", config->transport == TRANSPORT_BLE ? "ble" : "wifi");
+    put(&w, "{\n  // The board needs 2.4 GHz Wi-Fi; it cannot use 5 GHz.\n");
     put_section(&w, config, "wifi", ",");
     put(&w, "  // The machine running adsb-shaper. poll_ms is at least 1000.\n");
     put_section(&w, config, "server", ",");
-    put(&w, "  // pairing_pin is empty or six digits.\n");
-    put_section(&w, config, "ble", ",");
     put(&w, "  // brightness 0-255. idle_dim_s 0 never dims. Range is 5-160 NM.\n");
     put_section(&w, config, "display", ",");
     put(&w, "  // volume 0-100; 0 is silent.\n");

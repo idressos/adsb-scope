@@ -3,9 +3,7 @@
   "title": "Board config.json",
   "type": "object",
   "additionalProperties": false,
-  "required": ["transport"],
   "properties": {
-    "transport": { "enum": ["wifi", "ble"] },
     "wifi": {
       "type": "object", "additionalProperties": false,
       "properties": {
@@ -20,13 +18,6 @@
         "host": { "type": "string", "maxLength": 253 },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
         "poll_ms": { "type": "integer", "minimum": 1000, "maximum": 60000 }
-      }
-    },
-    "ble": {
-      "type": "object", "additionalProperties": false,
-      "properties": {
-        "device_name": { "type": "string", "minLength": 1, "maxLength": 29 },
-        "pairing_pin": { "type": "string", "pattern": "^([0-9]{6})?$" }
       }
     },
     "display": {

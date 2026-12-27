@@ -37,15 +37,12 @@ test('the built-in defaults are exactly config.default.json', () => {
 
 test('the firmware and the schema accept and reject the same values', () => {
   const values = {
-    transport: ['wifi', 'ble', 'lora', '', 1, null],
     'wifi.ssid': ['', 'Home', 'with "quotes" and \\ // slashes', 'é'.repeat(16), 'x'.repeat(32), 'x'.repeat(33), 5],
     'wifi.password': ['', '1234567', '12345678', 'p'.repeat(63), 'a'.repeat(64), 'g'.repeat(64), 'a'.repeat(65), 12345678],
     'wifi.hostname': ['a', 'adsb-scope', '-a', 'a-', '', 'a_b', 'h'.repeat(32), 'h'.repeat(33)],
     'server.host': ['', '192.168.1.10', 'x'.repeat(253), 'x'.repeat(254)],
     'server.port': [0, 1, 65535, 65536, 80.5, '80', -1, 1e10],
     'server.poll_ms': [999, 1000, 60000, 60001],
-    'ble.device_name': ['', 'x', 'x'.repeat(29), 'x'.repeat(30)],
-    'ble.pairing_pin': ['', '123456', '12345', '1234567', '12345a'],
     'display.brightness': [0, 255, 256, -1, true],
     'display.idle_dim_s': [0, 86400, 86401],
     'display.default_range_nm': [4, 5, 37, 160, 161, 40.5],
@@ -55,7 +52,7 @@ test('the firmware and the schema accept and reject the same values', () => {
     'alerts.typo': [true],
     'nonsense.key': [1],
   };
-  const cases = [{}, [], 'text', { transport: 'wifi' }, { transport: 'wifi', wifi: 5 }, { wifi: {} }];
+  const cases = [{}, [], 'text', { wifi: 5 }, { wifi: {} }, { nonsense: 1 }];
   for (const [name, list] of Object.entries(values)) {
     for (const value of list) {
       const config = defaults();
@@ -68,7 +65,7 @@ test('the firmware and the schema accept and reject the same values', () => {
   const results = run(cases.map((c) => JSON.stringify(c)));
   cases.forEach((config, i) => {
     assert.equal(results[i].startsWith('OK '), schema(config), `${JSON.stringify(config).slice(0, 300)}\n${results[i].slice(0, 120)}`);
-    if (results[i].startsWith('OK ') && Object.keys(config).length === 6) assert.deepEqual(parseCommented(results[i].slice(3)), config);
+    if (results[i].startsWith('OK ') && Object.keys(config).length === 4) assert.deepEqual(parseCommented(results[i].slice(3)), config);
   });
   assert.ok(cases.length > 60);
 });
@@ -76,12 +73,12 @@ test('the firmware and the schema accept and reject the same values', () => {
 test('errors point at the problem', () => {
   const text = readFileSync(here('../config/config.default.json'), 'utf8');
   const [missingComma, typo, quoted, cut] = run([
-    text.replace('"transport": "wifi",', '"transport": "wifi"'),
+    text.replace('"hostname": "adsb-scope" },', '"hostname": "adsb-scope" }'),
     text.replace('"ssid"', '"sssid"'),
     text.replace('8080', '"8080"'),
     text.slice(0, 200),
   ]);
-  assert.match(missingComma, /^ERR not valid JSON near line 4 /);
+  assert.match(missingComma, /^ERR not valid JSON near line 5 /);
   assert.match(typo, /^ERR unknown setting "wifi\.sssid"/);
   assert.match(quoted, /^ERR server\.port must be a number, no quotes/);
   assert.match(cut, /^ERR not valid JSON/);
@@ -89,8 +86,8 @@ test('errors point at the problem', () => {
 
 test('comments, a byte order mark and Windows line endings are accepted', () => {
   const results = run([
-    '\uFEFF{\r\n/* block\r\n comment */ "transport": "ble", // end\r\n "wifi": { "ssid": "a//b /* c */" } }\r\n',
-    '{ "transport": "wifi" /* never closed',
+    '\uFEFF{\r\n/* block\r\n comment */ "server": {}, // end\r\n "wifi": { "ssid": "a//b /* c */" } }\r\n',
+    '{ "wifi": {} /* never closed',
   ]);
   assert.equal(parseCommented(results[0].slice(3)).wifi.ssid, 'a//b /* c */');
   assert.match(results[1], /^ERR/);

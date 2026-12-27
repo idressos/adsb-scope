@@ -1,11 +1,8 @@
 {
-  // "wifi" or "ble". Only one runs; a change takes effect after a restart.
-  "transport": "wifi",
+  // The board needs 2.4 GHz Wi-Fi; it cannot use 5 GHz.
   "wifi": { "ssid": "", "password": "", "hostname": "adsb-scope" },
   // The machine running adsb-shaper. poll_ms is at least 1000.
   "server": { "host": "", "port": 8080, "poll_ms": 1000 },
-  // pairing_pin is empty or six digits.
-  "ble": { "device_name": "adsb-scope", "pairing_pin": "" },
   // brightness 0-255. idle_dim_s 0 never dims. Range is 5-160 NM.
   "display": { "brightness": 200, "idle_dim_s": 300, "default_range_nm": 40, "auto_rotate": true },
   // volume 0-100; 0 is silent.

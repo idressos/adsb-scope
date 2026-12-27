@@ -444,12 +444,10 @@ static void draw_setup_page(void)
     y += 12;
     if (wide() && s_settings.source != SETTINGS_FROM_FILE) {
         // No room for both, and the problem matters more.
-    } else if (config->transport == TRANSPORT_WIFI) {
+    } else {
         y = labelled(y, "Wi-Fi network", config->wifi_ssid);
         snprintf(text, sizeof(text), config->server_host[0] ? "%.40s:%d" : "", config->server_host, (int)config->server_port);
         labelled(y, "Server", text);
-    } else {
-        labelled(y, "Bluetooth name", config->ble_device_name);
     }
     ui_text_wrapped(ui_height() - 88, &font_small, UI_GREY, s_settings.drive_ours
                     ? "USB drive ejected. Replug to see it again."
@@ -1140,8 +1138,7 @@ static void render_task(void *arg)
             s_shift++;
             s_turned = true;
         }
-        const bool configured = s_settings.config.wifi_ssid[0] && s_settings.config.server_host[0]
-            && s_settings.config.transport == TRANSPORT_WIFI;
+        const bool configured = s_settings.config.wifi_ssid[0] && s_settings.config.server_host[0];
         const page_t wanted_page = configured && now >= setup_until ? s_chosen : PAGE_SETUP;
         const bool new_page = s_turned || wanted_page != page || (changed && wanted_page == PAGE_SETUP);
         if (new_page) {
