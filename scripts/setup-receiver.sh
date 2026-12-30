@@ -50,17 +50,25 @@ NET_OPTIONS=""
 JSON_OPTIONS="--json-location-accuracy 1"
 CONF
 
-# Linux takes these sticks for television receivers. The package tells it not to, but that
-# only counts from the next start or the next time the stick is plugged in.
+# Linux takes these sticks for television receivers. readsb can push that driver aside, but
+# not always at the first try, so keep it from loading at all.
+sudo systemctl stop readsb
+echo "blacklist dvb_usb_rtl28xxu" | sudo tee /etc/modprobe.d/adsb-scope-rtlsdr.conf >/dev/null
 if [[ "$(lsmod)" == *dvb_usb_rtl28xxu* ]]; then
-    sudo modprobe -r dvb_usb_rtl28xxu || warn "unplug the stick and plug it in again"
+    sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || info "the TV driver is still loaded; it will be gone after the next restart"
 fi
 sudo systemctl enable readsb >/dev/null 2>&1
-sudo systemctl restart readsb
+sudo systemctl start readsb
 
+# After a failed start, readsb tries again every 15 seconds.
+info "waiting for the stick"
+for _ in $(seq 45); do
+    [ -f "$JSON" ] && break
+    sleep 1
+done
+[ -f "$JSON" ] || die "readsb cannot use the stick. Unplug it, plug it into another USB port and run this again. Details: journalctl -u readsb -n 20"
 info "listening for 30 seconds"
 sleep 30
-[ -f "$JSON" ] || die "readsb is not running. See: journalctl -u readsb -n 20"
 # shellcheck disable=SC2016
 node -e '
     const { messages, aircraft } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
