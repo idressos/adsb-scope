@@ -105,14 +105,19 @@ With an RTL-SDR stick plugged into the computer that runs the server (Ubuntu or 
 
     scripts/setup-receiver.sh
 
-It installs `readsb`, starts it, listens for half a minute and says what it heard. Then switch it on
-in `server/config/config.yaml`:
+It installs `readsb`, starts it, listens for half a minute and says what it heard. Then choose in
+`server/config/config.yaml`, under `sources`, how to use it. Changes apply at once.
 
-    local:
-      enabled: true
-      url: "file:///run/readsb/aircraft.json"
+| `use:` | Aircraft come from |
+|---|---|
+| `combined` | your receiver for what it hears, the online source for everything else |
+| `receiver` | only your receiver |
+| `online` | only the online source |
+| `failover` | your receiver, and the online source only while that is down |
 
-The server prefers it from then on and goes over to the online source by itself whenever it stops.
+`combined` suits an antenna that does not see the whole sky. `curl http://<server>:8080/health` shows
+under `seen_by` how many aircraft each of the two knows, and how many only it knows.
+
 To use the stick for something else, such as listening to the radio with SDR++ or GQRX:
 
     scripts/setup-receiver.sh pause

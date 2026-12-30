@@ -15,11 +15,11 @@ CONFIG="$REPO_ROOT/server/config/config.yaml"
 case "${1:-}" in
     pause)
         sudo systemctl stop readsb
-        info "the stick is free. The server goes over to its online source within seconds."
+        info "the stick is free. In combined mode the online source carries on alone."
         exit ;;
     resume)
         sudo systemctl start readsb
-        info "receiving aircraft again. The server comes back to it after about ten seconds."
+        info "receiving aircraft again. The server notices within about ten seconds."
         exit ;;
     "") ;;
     *) die "usage: scripts/setup-receiver.sh [pause|resume]" ;;
@@ -82,7 +82,7 @@ node -e '
 info "to use it, set this under sources in server/config/config.yaml:"
 cat <<'MSG'
 
+  use: combined          # what the stick hears, and the online source for the rest
   local:
-    enabled: true
     url: "file:///run/readsb/aircraft.json"
 MSG

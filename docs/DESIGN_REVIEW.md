@@ -144,3 +144,8 @@ On its side the board has a layout of its own. **Done.**
 **B21. The altitude band of an airspace entry is not used yet.** The brief makes it optional but
 does not say what to compare it with: home has no altitude. For now only position and priority
 decide. Left open.
+
+**B22. Receiver and online source can be combined.** The brief allowed one source at a time. With an
+antenna indoors that would hide every aircraft it does not hear, so by default the receiver now
+supplies what it hears and the online source the rest. `use:` also offers either one alone, and the
+brief's failover. **Done** (2026-12-31).
