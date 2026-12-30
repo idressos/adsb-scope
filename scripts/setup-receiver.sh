@@ -51,12 +51,16 @@ JSON_OPTIONS="--json-location-accuracy 1"
 CONF
 
 # Linux takes these sticks for television receivers. readsb can push that driver aside, but
-# not always at the first try, so keep it from loading at all.
+# it is better not to have the two compete.
 sudo systemctl stop readsb
 echo "blacklist dvb_usb_rtl28xxu" | sudo tee /etc/modprobe.d/adsb-scope-rtlsdr.conf >/dev/null
 if [[ "$(lsmod)" == *dvb_usb_rtl28xxu* ]]; then
     sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || info "the TV driver is still loaded; it will be gone after the next restart"
 fi
+# The package lets readsb use the stick by a rule that counts only when it is plugged in.
+# Apply it to the one that is already there.
+sudo udevadm control --reload-rules
+sudo udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor=0bda --settle
 sudo systemctl enable readsb >/dev/null 2>&1
 sudo systemctl start readsb
 
