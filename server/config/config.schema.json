@@ -32,10 +32,10 @@
     "sources": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "use": { "enum": ["combined", "receiver", "online", "failover"] },
         "local": {
-          "type": "object", "additionalProperties": false, "required": ["enabled", "url"],
+          "type": "object", "additionalProperties": false, "required": ["url"],
           "properties": {
-            "enabled": { "type": "boolean" },
             "url": { "type": "string", "pattern": "^(https?|file)://" },
             "poll_ms": { "type": "integer", "minimum": 250 },
             "failover_after_errors": { "type": "integer", "minimum": 1 }

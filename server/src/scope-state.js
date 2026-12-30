@@ -27,11 +27,12 @@ export class ScopeState {
     this.#rebuild();
   }
 
-  ingest(feed) {
+  // `news` is the part of it that has just arrived, if the feed is put together from several.
+  ingest(feed, news = feed) {
     this.#feed = feed;
     this.#feedAt = this.#now();
     this.#stale = false;
-    this.#builder.observe(feed, this.#feedAt);
+    this.#builder.observe(news, this.#feedAt);
     this.#rebuild();
   }
 

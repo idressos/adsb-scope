@@ -16,7 +16,10 @@ export function parseConfig(text) {
     } catch {
       problems.push(`/timezone "${config.timezone}" is not a known timezone`);
     }
-    (config.sources.online ?? []).forEach(({ provider, api_key: key }, i) => {
+    const { use = 'combined', local, online = [] } = config.sources;
+    if (use === 'receiver' && !local) problems.push('/sources/use is receiver, but there is no local source');
+    if (use === 'online' && online.length === 0) problems.push('/sources/use is online, but there is no online source');
+    online.forEach(({ provider, api_key: key }, i) => {
       if (PROVIDERS[provider].keyRequired && !key) problems.push(`/sources/online/${i} ${provider} needs an api_key`);
     });
   }

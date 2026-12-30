@@ -9,6 +9,8 @@ const FORGET_AFTER_MS = 10 * 60_000;
 const EMERGENCY_CODES = new Set([7500, 7600, 7700]);
 // One corrupted reply, or a pilot dialling past 7700, must not raise an alarm.
 const EMERGENCY_HOLD_MS = 4000;
+// Nor must a code from a source that has gone quiet while another carries on.
+const EMERGENCY_DATA_AGE_S = 15;
 
 export class ScopeBuilder {
   #db;
@@ -126,7 +128,7 @@ export class ScopeBuilder {
         onGround: a.onGround,
         watchlist: onWatchlist({ icao: a.icao, registration, type, operator }, config.watchlists),
         emergency: EMERGENCY_CODES.has(a.squawk) && track?.squawk === a.squawk
-          && track.squawkUpdates >= 2 && track.squawkHeldMs >= EMERGENCY_HOLD_MS,
+          && (a.dataAgeS ?? 0) < EMERGENCY_DATA_AGE_S && track.squawkUpdates >= 2 && track.squawkHeldMs >= EMERGENCY_HOLD_MS,
         military: a.military ?? known?.military ?? false,
         firstSighting: track?.firstSighting ?? false,
         rapidDescent: track?.behaviour.rapidDescent ?? false,

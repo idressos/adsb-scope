@@ -3,6 +3,7 @@ import { AircraftDb } from './aircraft-db.js';
 import { loadAirlines } from './airlines.js';
 import { airspaceAt } from './airspace.js';
 import { BoardLog } from './board-log.js';
+import { Combiner } from './combiner.js';
 import { loadConfig, watchConfig } from './config.js';
 import { Firmware } from './firmware.js';
 import { createHttpServer } from './http-server.js';
@@ -38,9 +39,9 @@ const seen = args.replay ? null : new SeenStore(`${args.data}/seen.txt`);
 const builder = new ScopeBuilder({ seen, routes: args.replay ? null : new RouteLookup() });
 const state = new ScopeState(builder, config);
 const recorder = args.record ? createRecorder(args.record) : null;
-const onFeed = (feed) => {
+const onFeed = (feed, news = feed) => {
   recorder?.write(feed);
-  state.ingest(feed);
+  state.ingest(feed, news);
 };
 
 AircraftDb.load(`${args.data}/aircraft.csv.gz`).then(
@@ -53,15 +54,24 @@ loadAirlines(`${args.data}/airlines.js.gz`).then(
   (err) => log(`no airline names (${err.code ?? err.message}). Run: make aircraft-db`),
 );
 
-let manager = null;
+// The kinds of source in use, each with its own manager: { receiver, online }. As "failover"
+// they share one, which goes from the receiver to the online sources and back.
+let managers = {};
+let combiner = null;
 function startSources() {
-  const { local, online = [] } = config.sources;
+  const { use = 'combined', local, online = [] } = config.sources;
   const area = () => queryArea(config.home, config.radius_nm);
-  manager = new SourceManager([
-    ...(local?.enabled ? [localSource(local)] : []),
-    ...online.map((entry) => onlineSource(entry, area)),
-  ], onFeed);
+  const receiver = local && use !== 'online' ? [localSource(local)] : [];
+  const services = use !== 'receiver' ? online.map((entry) => onlineSource(entry, area)) : [];
+  combiner = new Combiner(onFeed);
+  const kinds = use === 'failover' ? { failover: [...receiver, ...services] } : { receiver, online: services };
+  managers = Object.fromEntries(Object.entries(kinds).filter(([, sources]) => sources.length > 0)
+    .map(([kind, sources]) => {
+      const target = combiner;
+      return [kind, new SourceManager(sources, (feed, now) => target.add(kind, feed, now))];
+    }));
 }
+const activeSources = () => Object.values(managers).map((manager) => manager.status().active).filter(Boolean).join(' + ');
 
 let stopReplay = null;
 if (args.replay === 'synthetic') stopReplay = replaySynthetic(() => config.home, onFeed);
@@ -74,44 +84,49 @@ const watcher = watchConfig(args.config, (next) => {
   if (JSON.stringify(next.listen) !== JSON.stringify(config.listen)) log('listen changed: restart to apply');
   config = next;
   state.setConfig(config);
-  if (manager && sourcesChanged) startSources();
+  if (!args.replay && sourcesChanged) startSources();
   log('config reloaded');
 }, (err) => log(`config not reloaded, keeping the old one. ${err.message}`));
 
 // Say when data starts, stops or moves to another source, so that a quiet terminal is not
 // mistaken for a hang and a failing source does not go unnoticed.
 let receiving = false;
-let reportedSwitch = null;
+const reported = new Map();
 function reportActivity() {
-  const change = manager?.status().last_switch ?? null;
-  if (change && change !== reportedSwitch) {
-    if (change.from || !change.to) log(`source: ${change.from ?? 'none'} -> ${change.to ?? 'none working, will retry'} (${change.reason})`);
-    else if (reportedSwitch) log(`source: ${change.to} (${change.reason})`);
-    reportedSwitch = change;
+  for (const [kind, manager] of Object.entries(managers)) {
+    const change = manager.status().last_switch;
+    const before = reported.get(kind);
+    if (change && change !== before) {
+      const from = change.from ?? (before ? 'none' : null);
+      if (from || !change.to) log(`${kind}: ${from ?? 'none'} -> ${change.to ?? 'none working, will retry'} (${change.reason})`);
+      reported.set(kind, change);
+    }
   }
   const { stale, aircraft_in_range: count } = state.status();
   if (stale !== receiving) return;
   receiving = !stale;
-  const source = manager ? manager.status().active ?? 'no working source' : 'replay';
+  const source = args.replay ? 'replay' : activeSources() || 'no working source';
   log(receiving ? `receiving from ${source}: ${count} aircraft in range` : 'no new data: nothing is asking, or the source is down (see /health)');
 }
 
 const timer = setInterval(() => {
   state.tick();
   reportActivity();
-  manager?.step().catch((err) => log(`source error: ${err.stack}`));
+  for (const manager of Object.values(managers)) manager.step().catch((err) => log(`source error: ${err.stack}`));
 }, 250);
 
 const boardLog = new BoardLog(`${args.data}/board.csv`);
 const server = createHttpServer({
   boardLog,
   state,
-  demand: () => manager?.demand(),
+  demand: () => Object.values(managers).forEach((manager) => manager.demand()),
   firmware: new Firmware(`${args.data}/firmware.bin`),
   airspace: () => airspaceAt(config.airspaces, config.home),
   health: () => ({
     ...state.status(),
-    ...(manager ? manager.status() : { active: `replay:${args.replay}` }),
+    active: args.replay ? `replay:${args.replay}` : activeSources() || null,
+    seen_by: combiner?.counts(performance.now()) ?? {},
+    sources: Object.fromEntries(Object.entries(managers).map(([kind, manager]) => [kind, manager.status()])),
     uptime_s: Math.round(process.uptime()),
     board: boardLog.latest,
     rss_mb: Math.round(process.memoryUsage().rss / 1048576),
@@ -121,7 +136,7 @@ const { host = '127.0.0.1', port = 8080 } = config.listen ?? {};
 server.on('error', (err) => { console.error(`cannot listen on ${host}:${port}: ${err.message}`); process.exit(1); });
 server.listen(port, host, () => {
   log(`running at http://${host}:${port}. This window stays busy; press Ctrl-C to stop.`);
-  if (manager) log(`idle until something asks for aircraft. To try it, open http://${host}:${port}/scope.json and refresh after a few seconds.`);
+  if (managers.online || managers.failover) log(`idle until something asks for aircraft. To try it, open http://${host}:${port}/scope.json and refresh after a few seconds.`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

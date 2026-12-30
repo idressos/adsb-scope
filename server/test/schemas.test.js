@@ -24,6 +24,17 @@ test('online sources: known providers only, and a key where one is needed', () =
   assert.throws(() => check(online({ provider: 'adsb_fi', poll_ms: 999 })), /poll_ms/);
 });
 
+test('each way of using the sources needs the ones it names', () => {
+  const sources = (over) => check({ ...example(), sources: over });
+  const local = { url: 'file:///run/readsb/aircraft.json' };
+  const online = [{ provider: 'adsb_fi' }];
+  for (const use of ['combined', 'receiver', 'online', 'failover']) sources({ use, local, online });
+  sources({ local, online });
+  assert.throws(() => sources({ use: 'receiver', online }), /no local source/);
+  assert.throws(() => sources({ use: 'online', local }), /no online source/);
+  assert.throws(() => sources({ use: 'both', local, online }), /use/);
+});
+
 test('an unknown timezone is rejected', () => {
   assert.throws(() => check({ ...example(), timezone: 'Mars/Base' }), /timezone/);
 });

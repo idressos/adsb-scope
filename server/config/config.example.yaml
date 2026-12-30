@@ -11,11 +11,16 @@ show_ground: false         # near an airport, parked aircraft would fill all 40 
 listen: { host: "127.0.0.1", port: 8080 }
 
 sources:
-  # Your own receiver, running readsb or dump1090-fa. Preferred whenever it is healthy.
+  # combined   your own receiver for what it hears, the online source for the rest
+  # receiver   only your own receiver
+  # online     only the online source
+  # failover   your own receiver, and the online source only while that is down
+  use: online
+
+  # Your own receiver, running readsb or dump1090-fa. Not used with "online".
   # On this computer: file:///run/readsb/aircraft.json (see scripts/setup-receiver.sh).
   local:
-    enabled: false
-    url: "http://receiver.lan/data/aircraft.json"
+    url: "file:///run/readsb/aircraft.json"
     poll_ms: 1000
     failover_after_errors: 5
 
