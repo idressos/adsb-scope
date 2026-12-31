@@ -1,14 +1,14 @@
 # Protocol
 
-The single source of truth for what the server and the board exchange, all of it over HTTP. A
-change to the frame format bumps the version byte and updates both sides in the same commit.
+What the server and the board exchange, all of it over HTTP. This document is authoritative for both.
+A change to the frame format increases the version byte.
 
 **Current version: 1.** All integers are little-endian. Every field is naturally aligned.
 
 ## Scope frame
 
 A 24-byte header, then `count` records of 44 bytes, sorted by distance ascending.
-`count` is at most 40, so a frame is at most 24 + 40 × 44 = **1784 bytes**.
+`count` is at most 40, so a frame is at most 24 + 40 x 44 = **1784 bytes**.
 
 ### Header
 
@@ -34,22 +34,22 @@ so that an empty outer ring is not mistaken for an empty sky.
 
 | Off | Type | Field | Unknown value |
 |---|---|---|---|
-| 0 | u32 | ICAO address in bits 0–23. Bit 24 set: not a real ICAO address (`~` prefix in the feed) | – |
-| 4 | i16 | north offset from home, 10 m | – |
-| 6 | i16 | east offset from home, 10 m | – |
+| 0 | u32 | ICAO address in bits 0 to 23. Bit 24 set: not a real ICAO address (`~` prefix in the feed) | |
+| 4 | i16 | north offset from home, 10 m | |
+| 6 | i16 | east offset from home, 10 m | |
 | 8 | i16 | north velocity, dm/s | 0, so the target holds still |
 | 10 | i16 | east velocity, dm/s | 0 |
 | 12 | i16 | barometric altitude, 25 ft | -32768 |
 | 14 | i16 | vertical rate, ft/min | -32768 |
 | 16 | u16 | squawk as plain decimal, e.g. 7700 | 65535 (0 is the real code 0000) |
 | 18 | u8 | heading, degrees / 2, 0 to 179 | 255 |
-| 19 | u8 | flags, below | – |
+| 19 | u8 | flags, below | |
 | 20 | u8 | emitter category as written in hex: `A3` is 0xA3 | 0 |
 | 21 | u8 | altitude colour index, 0 to 15 | 0 |
 | 22 | char[8] | callsign, space padded | spaces |
 | 30 | char[8] | registration, space padded | spaces |
 | 38 | char[4] | ICAO type designator, space padded | spaces |
-| 42 | u16 | position age when the frame was built, 100 ms. Saturates at 65535 | – |
+| 42 | u16 | position age when the frame was built, 100 ms. Saturates at 65535 | |
 
 Flags: bit0 on ground, bit1 watchlist, bit2 emergency, bit3 military, bit4 first sighting,
 bit5 rapid descent, bit6 orbiting. Bit 7 is reserved, zero.
@@ -64,9 +64,9 @@ other byte becomes a space.
 ### Which aircraft are included
 
 Aircraft with a position no older than 60 s inside `radius_nm`, and in the air unless the server
-config sets `show_ground`. If more than 40 qualify, those
-flagged emergency or watchlist are kept first and the nearest of the rest fill the remaining
-places. Without this, a 7700 at 60 NM would vanish behind 40 nearer aircraft.
+config sets `show_ground`. If more than 40 qualify, those flagged emergency or watchlist are kept
+first and the nearest of the rest fill the remaining places. Without this, a 7700 at 60 NM would
+vanish behind 40 nearer aircraft.
 
 ### Position age and motion
 
@@ -81,8 +81,8 @@ omits it.
 
 ### Validation
 
-A receiver drops the whole frame unless the magic and version match, count ≤ 40, and the
-length is exactly 24 + 44 × count.
+A receiver drops the whole frame unless the magic and version match, count is at most 40, and the
+length is exactly 24 + 44 x count.
 
 ### Sequence numbers
 
@@ -98,8 +98,9 @@ length is exactly 24 + 44 × count.
 ### ETag
 
 `/scope.bin` returns a weak ETag computed over the frame **without bytes 12 to 17** (server
-time and feed age). Those change every second, so an ETag over the full frame would never match. A 304 means no new source data: the board keeps its targets, treats the link as alive,
-and ages the feed itself.
+time and feed age). Those change every second, so an ETag over the full frame would never match. A 304
+means no new source data: the board keeps its targets, treats the link as alive, and ages the feed
+itself.
 
 ## Aircraft detail
 
