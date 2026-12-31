@@ -25,7 +25,7 @@ CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
 CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
 CONFIG_SECURE_BOOT_SIGNING_KEY="signing_key.pem"
 
-# Console on the native USB port until TinyUSB takes it over in Phase 3
+# Early console on the native USB port, until the firmware's own takes over
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # 1 ms tick: 30 fps pacing needs better than the default 10 ms
