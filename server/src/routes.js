@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Routes by callsign, from adsb.lol's static files (ODbL 1.0). These are the routes on file
 // for a flight number, not live flight plans, so they can be wrong.
 import { airlineCode } from './airlines.js';

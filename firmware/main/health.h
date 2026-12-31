@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Watches over the board itself: memory, drawing speed and stuck tasks. Restarts it only for
 // its own faults, never because a network or a server is away, and always leaves a note.
 #pragma once

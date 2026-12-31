@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Firmware updates pulled from the server. An image is accepted only if it is signed with the
 // same key as the running one, and kept only if it proves that it works.
 #pragma once

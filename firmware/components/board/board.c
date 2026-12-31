@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-FileCopyrightText: 2026 Waveshare Team (pins and panel initialisation, see NOTICE)
+// SPDX-License-Identifier: Apache-2.0
+
 #include "board.h"
 
 #include "driver/gpio.h"

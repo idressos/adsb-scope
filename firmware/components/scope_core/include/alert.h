@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Decides when to raise an alarm, and about what. Plain C, tested on a PC.
 #pragma once
 

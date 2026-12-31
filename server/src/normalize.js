@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // readsb, dump1090-fa and adsb.fi describe an aircraft with the same field names. They
 // differ in the envelope: `aircraft` or `ac`, and `now` in seconds or milliseconds.
 import { NON_ICAO } from './protocol.js';

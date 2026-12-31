@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Which way up the board is held, and what that does to coordinates and pixels. "Panel"
 // coordinates are fixed to the glass, 368 x 448. "Screen" coordinates are what the user sees:
 // 448 x 368 when the board lies on its side.

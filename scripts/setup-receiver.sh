@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Set up an RTL-SDR stick on this computer as the source of aircraft. Ubuntu and Debian.
 #
 #   scripts/setup-receiver.sh            install and start; safe to repeat

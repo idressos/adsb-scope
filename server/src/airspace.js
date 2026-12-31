@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Which configured airspace home lies in. The entries come from the user's own reference
 // material: nothing here may ever fill in, correct or guess one.
 import { NM_M, distanceBearing } from './geo.js';

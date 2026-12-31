@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Board settings: defaults, validation, and reading and writing config.json.
 // Plain C with no ESP-IDF calls, so test_host/ can run it on a PC. The rules match
 // firmware/config/config.schema.json, and that test checks that they do.

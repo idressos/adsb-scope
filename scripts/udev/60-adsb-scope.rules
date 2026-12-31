@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+
 # Espressif native USB: ROM bootloader, USB-Serial-JTAG and TinyUSB all use VID 303a.
 # uaccess grants the logged-in user access. ID_MM_DEVICE_IGNORE stops ModemManager
 # from probing the port as if it were a modem.

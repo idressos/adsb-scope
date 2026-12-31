@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+
 # PORT is optional: make flash PORT=/dev/ttyACM0
 .PHONY: setup build flash publish crash monitor server install-server soak-report demo aircraft-db test test-board lint clean
 

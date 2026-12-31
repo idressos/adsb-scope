@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Notices two kinds of unusual flying from one aircraft's reports.
 import { NM_M, distanceBearing } from './geo.js';
 

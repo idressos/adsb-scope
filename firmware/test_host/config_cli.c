@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Reads one config.json per NUL-terminated block on stdin. For each, prints OK followed by
 // the rewritten file, or ERR and the reason. Blocks in the output also end with NUL.
 // With "defaults" as an argument, prints the default file.

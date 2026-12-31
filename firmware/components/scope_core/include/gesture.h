@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Turns raw touch samples and button levels into what the user meant. Plain C, tested on a PC.
 #pragma once
 

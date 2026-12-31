@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Picks which source feeds the scope. Sources are in order of preference; the first one
 // that is not down is active. The receiver on the LAN is polled all the time, so its
 // recovery is noticed. Online sources are polled only while active and only while a board

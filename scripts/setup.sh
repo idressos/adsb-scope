@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Install the firmware toolchain. Idempotent: safe to re-run at any time.
 #
 #   scripts/setup.sh                  everything

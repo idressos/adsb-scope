@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+
 idf_component_register(SRCS "main.c" "console.c" "drive.c" "health.c" "icons.c" "input.c" "link.c" "render.c" "settings.c"
                             "update.c"                            "wifi_link.c"
                        PRIV_REQUIRES board config ui scope_core scope_proto sound app_update esp_netif esp_wifi esp_app_format esp_timer

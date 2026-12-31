@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // The only task that touches the panel. Runs on core 1 at a steady 30 frames a second and
 // draws nothing when nothing has moved.
 #pragma once

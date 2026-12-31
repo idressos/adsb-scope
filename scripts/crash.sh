@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Explain the last crash stored on a board, with source lines. Usage: scripts/crash.sh [PORT]
 # Needs the build that crashed: compare the "firmware" in logs/log.txt with the current one.
 set -euo pipefail

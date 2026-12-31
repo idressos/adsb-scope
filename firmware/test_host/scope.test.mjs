@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Runs the firmware's own scope logic and network client on this PC, fed by the real
 // server code.
 import assert from 'node:assert/strict';

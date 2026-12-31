@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Fetches from the server over one connection that is kept open. Plain sockets and no
 // allocation of its own, so it can poll once a second for years.
 #pragma once

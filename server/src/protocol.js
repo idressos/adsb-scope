@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Wire format. docs/PROTOCOL.md is the source of truth.
 import { createHash } from 'node:crypto';
 

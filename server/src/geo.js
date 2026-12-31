@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // The scope plane is azimuthal equidistant around home: a target's distance from the
 // centre is its true great-circle distance, and its direction is its true bearing.
 const EARTH_M = 6371008.8;

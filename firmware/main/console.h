@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Line-based command console on the USB serial port. Every reply ends with a line that is
 // either "OK" or starts with "ERROR: ".
 #pragma once

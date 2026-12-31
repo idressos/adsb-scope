@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Puts the pictures of several sources together: your own receiver for what it hears, an
 // online source for the rest. Where both know an aircraft, the fresher report wins and the
 // other fills in what it leaves out.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Runs the firmware's own config code on this PC and holds it to config.schema.json: for
 // every case, the C code and the schema must agree on whether it is valid.
 import assert from 'node:assert/strict';

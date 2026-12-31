@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // The USB drive: a FAT partition that belongs either to the firmware or to the PC, never
 // to both. Files under DRIVE_PATH exist only while drive_is_ours().
 #pragma once

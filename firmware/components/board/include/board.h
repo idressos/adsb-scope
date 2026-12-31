@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Waveshare ESP32-S3-Touch-AMOLED-1.8, hardware revisions V1 and V2.
 #pragma once
 

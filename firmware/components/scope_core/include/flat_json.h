@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Reads values out of the one-line, flat, escape-free JSON of /flight (docs/PROTOCOL.md)
 // without building a tree.
 #pragma once

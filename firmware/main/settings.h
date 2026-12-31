@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // The settings in force, and where they came from. One task only.
 //
 // config.json on the USB drive is what the user edits. The last version that was accepted

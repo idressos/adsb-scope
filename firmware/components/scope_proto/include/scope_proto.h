@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Wire format. docs/PROTOCOL.md is the source of truth; the asserts below hold this
 // file to it. Both ends are little-endian and every field is naturally aligned, so a
 // received buffer can be read through these structs directly.

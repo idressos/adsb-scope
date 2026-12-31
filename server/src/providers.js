@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Online sources. All of them answer "every aircraft within a radius of a point" in the
 // readsb format, so a provider is only its URL, key, and limits.
 import { NM_M } from './geo.js';

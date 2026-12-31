@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # shellcheck shell=bash disable=SC2034
 # Shared helpers. Sourced, not executed.
 # Must stay compatible with bash 3.2, which is what macOS ships.

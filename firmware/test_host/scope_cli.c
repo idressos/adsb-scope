@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Drives scope_core and scope_http from commands on stdin; see scope.test.mjs.
 #include <inttypes.h>
 #include <stdio.h>

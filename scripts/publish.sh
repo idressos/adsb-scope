@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Build, and offer the result to boards through the server on this computer.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

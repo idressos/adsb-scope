@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Every ICAO address ever seen, one hex line each, append-only. A torn final line after a
 // power cut is ignored on load.
 import { closeSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';

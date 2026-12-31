@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Download the aircraft and airline databases. Re-run now and then to refresh.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

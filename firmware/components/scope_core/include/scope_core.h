@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // What is on the scope and where: accepts frames, moves targets between them, and lays them
 // out in pixels. Integers only. No ESP-IDF calls, so test_host/ runs it on a PC.
 // Times are microseconds from a 64-bit clock that never wraps.

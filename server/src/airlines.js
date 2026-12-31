@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Airline names by the three-letter prefix of a callsign, from tar1090-db's operators.js.
 import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';

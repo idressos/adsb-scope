@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Holds the current frame. It is rebuilt when a feed arrives, when the feed goes stale or
 // recovers, and when the config changes. Requests only read it.
 import { encodeFrame, frameEtag, stampFrame } from './protocol.js';

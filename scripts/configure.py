@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
 """Set up a board over its USB console.
 
   configure.py set wifi.ssid=Home wifi.password=- server.host=192.168.1.10

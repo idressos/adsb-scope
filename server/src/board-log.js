@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Keeps what the board reports about itself once a minute, for the endurance test and for
 // looking back when something went wrong. Two files of at most 5 MB: about two months.
 import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Build, then flash. The port is detected unless given: scripts/flash.sh [PORT]
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

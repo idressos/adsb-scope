@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Registration, type, owner and military flag by ICAO address, from tar1090-db's
 // aircraft.csv.gz (the Mictronics database). About 650,000 rows, so the text stays in one
 // buffer with a sorted index over it instead of becoming that many objects.

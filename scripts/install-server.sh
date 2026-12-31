@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
+#
 # Run the server in the background from now on, starting with this computer. Linux only.
 # To undo: systemctl --user disable --now adsb-shaper
 set -euo pipefail

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Ioannis Dressos
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the USB drive and console of a connected board. Linux with udisks only.
 
 Ejects and edits the real drive, reboots the board, and puts its settings back at the end.

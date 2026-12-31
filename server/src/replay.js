@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 import { createWriteStream, readFileSync } from 'node:fs';
 import { NM_M, advance } from './geo.js';
 

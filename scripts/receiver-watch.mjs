@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+//
 // Shows how well the antenna is doing, live, for finding it a better place. Ctrl-C to stop.
 import { readFileSync } from 'node:fs';
 import { parse } from '../server/node_modules/yaml/dist/index.js';

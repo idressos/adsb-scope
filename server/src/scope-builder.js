@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Turns a feed into the list of targets for one frame.
 import { airlineCode } from './airlines.js';
 import { KT_MS, NM_M, advance, distanceBearing, project, projectVelocity } from './geo.js';

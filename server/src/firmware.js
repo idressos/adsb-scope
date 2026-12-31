@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+
 // Offers a firmware image to the board, in pieces small enough for its receive buffer. The
 // image is whatever `make publish` last put in the data directory. The board checks its
 // signature, so nothing here needs to be trusted.

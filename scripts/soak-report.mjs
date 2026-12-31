@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-// Sum up what the board has reported. Usage: soak-report.mjs [--since 2026-12-27T13:00] [file]
+// SPDX-FileCopyrightText: 2026 Ioannis Dressos
+// SPDX-License-Identifier: Apache-2.0
+//
+// Sum up what the board has reported. Usage: soak-report.mjs [--since 2026-01-31T12:00] [file]
 import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
