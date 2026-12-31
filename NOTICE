@@ -1,0 +1,15 @@
+adsb-scope
+Copyright 2026 Ioannis Dressos
+https://github.com/idressos/adsb-scope
+
+This product includes third-party material:
+
+- The pin assignments and panel initialisation sequences in
+  firmware/components/board/board.c are taken from the component
+  waveshare/waveshare_boards, Copyright 2026 Waveshare Team,
+  licensed under the Apache License, Version 2.0.
+
+- The typeface B612 Mono in firmware/assets, and the bitmaps rendered from it
+  in firmware/components/ui/fonts.c, are Copyright 2012 The B612 Project Authors
+  (https://github.com/polarsys/b612), licensed under the SIL Open Font License,
+  Version 1.1. See firmware/assets/OFL.txt.
