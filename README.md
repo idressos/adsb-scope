@@ -118,6 +118,10 @@ It installs `readsb`, starts it, listens for half a minute and says what it hear
 `combined` suits an antenna that does not see the whole sky. `curl http://<server>:8080/health` shows
 under `seen_by` how many aircraft each of the two knows, and how many only it knows.
 
+To find the best place for the antenna, watch this while you move it:
+
+    scripts/receiver-watch.mjs
+
 To use the stick for something else, such as listening to the radio with SDR++ or GQRX:
 
     scripts/setup-receiver.sh pause
