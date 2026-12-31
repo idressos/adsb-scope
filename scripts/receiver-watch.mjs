@@ -22,15 +22,15 @@ function look() {
   samples.push({ now: feed.now, messages: feed.messages });
   while (feed.now - samples[0].now > WINDOW_S) samples.shift();
   const seconds = feed.now - samples[0].now;
-  const rate = seconds > 0 ? (feed.messages - samples[0].messages) / seconds : 0;
+  const rate = seconds > 0 ? ((feed.messages - samples[0].messages) / seconds) * 60 : 0;
   const heard = feed.aircraft.filter((a) => a.seen < WINDOW_S).map((a) => ({
     ...a, nm: a.lat === undefined ? null : distanceBearing(home, a.lat, a.lon).distance / NM_M,
   })).sort((a, b) => (a.nm ?? 999) - (b.nm ?? 999));
   farthest = Math.max(farthest, ...heard.map((a) => a.nm ?? 0));
 
   if (process.stdout.isTTY) console.clear();
-  console.log(`Aircraft in the last minute: ${heard.length}    messages a second: ${rate.toFixed(1)}    farthest so far: ${farthest.toFixed(0)} NM`);
-  console.log(`${'#'.repeat(Math.min(60, Math.ceil(rate)))}\n`);
+  console.log(`Aircraft in the last minute: ${heard.length}    messages a minute: ${rate.toFixed(0)}    farthest so far: ${farthest.toFixed(0)} NM`);
+  console.log(`${'#'.repeat(Math.min(60, Math.ceil(rate / 50)))}\n`);
   console.log('Flight    Altitude  Distance  Signal');
   for (const a of heard.slice(0, 25)) {
     console.log(`${(a.flight ?? a.hex).trim().padEnd(9)} ${String(a.alt_baro ?? '-').padStart(8)}  ${a.nm === null ? '       -' : `${a.nm.toFixed(0).padStart(5)} NM`}  ${a.rssi} dB`);
