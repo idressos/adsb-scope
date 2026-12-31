@@ -15,7 +15,7 @@
 #include "scope_http.h"
 
 static scope_core_t core;
-static scope_view_t view = {.cx = 184, .cy = 200, .radius = 168, .range_nm = 40, .label_left = 2, .label_right = 366};
+static scope_view_t view = {.cx = 184, .cy = 200, .radius = 168, .range_nm = 40, .label_left = 2, .label_right = 366, .label_top = 28, .label_bottom = 372};
 
 int main(void)
 {

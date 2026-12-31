@@ -38,7 +38,8 @@ scope_result_t scope_accept(scope_core_t *core, const void *frame, size_t length
 typedef struct {
     int16_t cx, cy, radius;
     int16_t range_nm;
-    int16_t label_left, label_right;  // labels stay between these
+    int16_t label_left, label_right;  // labels stay between these,
+    int16_t label_top, label_bottom;  // and between these
 } scope_view_t;
 
 enum { SCOPE_LABEL_RIGHT, SCOPE_LABEL_LEFT, SCOPE_LABEL_ABOVE, SCOPE_LABEL_BELOW, SCOPE_LABEL_HIDDEN };

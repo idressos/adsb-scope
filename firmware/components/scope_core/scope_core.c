@@ -239,7 +239,8 @@ void scope_place_labels(scope_core_t *core, const scope_view_t *view, int64_t no
                 }
                 item.label_slot = slot;
                 const scope_box_t box = scope_label_box(&item);
-                bool clear = box.x1 >= view->label_left && box.x2 <= view->label_right;
+                bool clear = box.x1 >= view->label_left && box.x2 <= view->label_right
+                    && box.y1 >= view->label_top && box.y2 <= view->label_bottom;
                 for (int k = 0; k < count && clear; k++) {
                     clear = !overlap(&box, &taken[k]);
                 }

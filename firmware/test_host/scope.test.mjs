@@ -156,6 +156,15 @@ test('a label keeps clear of its own direction line', async (t) => {
   assert.deepEqual(slots, { 1: 1, 2: 0, 3: 0, 4: 0 });
 });
 
+test('a label stays clear of the text above and below the scope', async (t) => {
+  const b = board(t);
+  const crowd = (northM, icao) => [-2, -1, 0, 1, 2].map((i) => target({ icao: icao + i, northM, eastM: i * 9000, velNorthMs: northM > 0 ? -200 : 200 }));
+  await b.accept(0, frame(1, [...crowd(70_000, 10), ...crowd(-70_000, 20)]));
+  const labels = (await b.layout(0)).map((i) => i.labelBox).filter((box) => box[2] > box[0]);
+  assert.ok(labels.length > 3);
+  assert.ok(labels.every((box) => box[1] >= 28 && box[3] <= 372), JSON.stringify(labels));
+});
+
 test('a label falls back to the registration', async (t) => {
   const b = board(t);
   await b.accept(0, frame(1, [target({ callsign: '', registration: 'D-ABCD' })]));

@@ -328,7 +328,8 @@ static void lay_out_screen(page_t page)
 {
     const int range = s_view.range_nm;
     if (wide()) {
-        s_view = (scope_view_t) {.cx = 284, .cy = 184, .radius = 156, .label_left = 130, .label_right = 446};
+        s_view = (scope_view_t) {.cx = 284, .cy = 184, .radius = 156, .label_left = 130, .label_right = 446,
+                                 .label_top = 2, .label_bottom = 366};
         s_top = (field_t) {.x = 24, .y = 34, .w = 100, .font = &font_small};
         s_clock = (field_t) {.x = 24, .y = 12, .w = 100, .font = &font_small};
         s_range = (field_t) {.x = 24, .y = 332, .w = 92, .font = &font_body};
@@ -346,7 +347,8 @@ static void lay_out_screen(page_t page)
             s_clock = (field_t) {.x = 304, .y = 12, .w = 60, .font = &font_small};
         }
     } else {
-        s_view = (scope_view_t) {.cx = 184, .cy = 200, .radius = 168, .label_left = 2, .label_right = 366};
+        s_view = (scope_view_t) {.cx = 184, .cy = 200, .radius = 168, .label_left = 2, .label_right = 366,
+                                 .label_top = 28, .label_bottom = 372};
         s_top = (field_t) {.x = 54, .y = 6, .w = 190, .font = &font_small};
         s_clock = (field_t) {.x = 254, .y = 6, .w = 60, .font = &font_small};
         s_range = (field_t) {.x = 14, .y = 346, .w = 92, .font = &font_body};
