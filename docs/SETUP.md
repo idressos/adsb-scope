@@ -18,7 +18,7 @@ Edit `server/config/config.yaml`:
 | Setting | Meaning |
 |---|---|
 | `home` | your position; the scope is centred on it |
-| `timezone` | for the clock on the board, such as `Europe/London` |
+| `timezone` | for the clock on the board, such as `Europe/Athens` |
 | `radius_nm` | how far to look, at most 160 |
 | `listen.host` | this computer's own address on the local network |
 | `sources` | where aircraft come from, see [below](#sources) |
