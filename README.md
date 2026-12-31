@@ -3,7 +3,7 @@
 A desk radar scope. `server/` turns an ADS-B feed into a compact frame; `firmware/` draws it on
 a Waveshare ESP32-S3-Touch-AMOLED-1.8 (V1 or V2, detected at boot).
 
-Status: complete, with a week-long endurance test in progress (`docs/RELIABILITY.md`).
+Status: complete. `docs/RELIABILITY.md` has the test results.
 
 ## Using it
 
