@@ -3,16 +3,8 @@
 A desk radar scope that shows the aircraft around you, live, on a 1.8 inch AMOLED display.
 
 <p align="center">
-  <img src="docs/images/scope.png" width="260" alt="Radar scope with 39 aircraft within 160 NM and the details of the selected flight">
-  <img src="docs/images/alert.png" width="260" alt="Emergency alert for squawk 7700 with a red frame">
-  <img src="docs/images/list.png" width="260" alt="List of aircraft with type, altitude and distance">
+  <img src="docs/images/scope.png" width="320" alt="Radar scope with 39 aircraft within 160 NM and the details of the selected flight">
 </p>
-<p align="center">
-  <img src="docs/images/sideways.png" width="420" alt="The scope with the board turned sideways">
-</p>
-
-Screenshots taken from the board: the scope, an emergency alert (with made-up traffic), the list view,
-and the layout with the board turned sideways.
 
 It has two parts:
 
@@ -71,7 +63,17 @@ registration, type; airline, route, squawk; altitude, climb or descent in feet p
 speed, distance and bearing. After `idle_dim_s` without a touch or movement the screen dims, and the
 next touch only wakes it.
 
+| List view | Board turned on its side |
+|:---:|:---:|
+| <img src="docs/images/list.png" width="260" alt="List of aircraft with type, altitude and distance"> | <img src="docs/images/sideways.png" width="380" alt="The scope with the board turned on its side, details on the left"> |
+
 ## Alerts
+
+<p align="center">
+  <img src="docs/images/alert.png" width="260" alt="Emergency alert for squawk 7700 with a red frame">
+  <br>
+  <em>An emergency, shown with made-up traffic</em>
+</p>
 
 | Alert | Shown as | Default |
 |---|---|---|
