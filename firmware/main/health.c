@@ -164,8 +164,16 @@ static void each_hour(uint32_t low)
         note("possible leak: memory fell by %d bytes over a day without recovering", (int)-s_status.heap_trend);
     }
     if (count > s_status.longest_uptime_h) {
-        s_status.longest_uptime_h = count;
-        settings_store_number("longest_h", count);
+        s_status.longest_uptime_h = count;  // stored by health_save_record
+    }
+}
+
+void health_save_record(void)
+{
+    static uint32_t saved;
+    if (s_status.longest_uptime_h != saved) {
+        saved = s_status.longest_uptime_h;
+        settings_store_number("longest_h", saved);
     }
 }
 

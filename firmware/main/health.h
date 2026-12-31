@@ -28,6 +28,10 @@ void health_watch_task(bool may_allocate);
 
 health_status_t health_status(void);
 
+// Stores the longest uptime when it has grown. For the main task, because writing to NVS
+// allocates memory for a moment, and the monitor itself must not.
+void health_save_record(void);
+
 // Lines for the log file, written by the caller because only one task may use it. False if
 // there is nothing.
 bool health_take_message(char *out, int size);

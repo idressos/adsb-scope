@@ -117,6 +117,7 @@ void app_main(void)
                 settings_set_clock(clock);
             }
             next_report = now + REPORT_PERIOD_US;
+            health_save_record();
             if (settings_load_text("update_note", message, sizeof(message)) && message[0]) {
                 settings_store_text("update_note", "");
                 settings_log("%s", message);
